@@ -37,6 +37,7 @@ class AudioRecorder(
     }
 
     private var audioRecord: AudioRecord? = null
+    @Volatile
     private var isRecording = false
     private val audioData = mutableListOf<ByteArray>()
     private val lock = Any()
@@ -111,7 +112,24 @@ class AudioRecorder(
             return false
         }
 
-        if (audioRecord == null && !initialize()) {
+        val record = audioRecord
+        if (record == null || record.state != AudioRecord.STATE_INITIALIZED) {
+            releaseAudioRecord()
+            if (!initialize()) {
+                return false
+            }
+        }
+
+        val activeRecord = audioRecord ?: return false
+        if (activeRecord.recordingState == AudioRecord.RECORDSTATE_RECORDING) {
+            Log.w(TAG, "AudioRecord was already in recording state, resetting")
+            releaseAudioRecord()
+            if (!initialize()) {
+                return false
+            }
+        }
+
+        if (audioRecord == null) {
             return false
         }
 
@@ -121,12 +139,16 @@ class AudioRecorder(
             }
 
             audioRecord?.startRecording()
+            if (audioRecord?.recordingState != AudioRecord.RECORDSTATE_RECORDING) {
+                throw IllegalStateException("AudioRecord failed to enter recording state")
+            }
             isRecording = true
             Log.i(TAG, "Recording started")
             true
         } catch (e: Exception) {
             Log.e(TAG, "Failed to start recording", e)
             isRecording = false
+            releaseAudioRecord()
             false
         }
     }
@@ -148,6 +170,7 @@ class AudioRecorder(
             Log.i(TAG, "Recording stopped")
         } catch (e: Exception) {
             Log.e(TAG, "Error stopping recording", e)
+            releaseAudioRecord()
         }
 
         return synchronized(lock) {
@@ -185,7 +208,8 @@ class AudioRecorder(
                 emit(chunk)
             } else if (bytesRead < 0) {
                 Log.e(TAG, "AudioRecord read error: $bytesRead")
-                break
+                handleReadFailure(bytesRead)
+                throw IllegalStateException("AudioRecord read failed with code $bytesRead")
             }
         }
     }.flowOn(Dispatchers.IO)
@@ -233,8 +257,7 @@ class AudioRecorder(
      */
     fun release() {
         stop()
-        audioRecord?.release()
-        audioRecord = null
+        releaseAudioRecord()
         Log.i(TAG, "AudioRecord released")
     }
 
@@ -274,6 +297,25 @@ class AudioRecorder(
         }
 
         return result
+    }
+
+    private fun handleReadFailure(errorCode: Int) {
+        Log.e(TAG, "Handling AudioRecord failure, code=$errorCode")
+        isRecording = false
+        try {
+            audioRecord?.stop()
+        } catch (_: Exception) {
+        }
+        releaseAudioRecord()
+    }
+
+    private fun releaseAudioRecord() {
+        try {
+            audioRecord?.release()
+        } catch (_: Exception) {
+        } finally {
+            audioRecord = null
+        }
     }
 
     /**

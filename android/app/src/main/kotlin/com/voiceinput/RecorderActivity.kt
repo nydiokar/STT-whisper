@@ -7,6 +7,7 @@ import android.os.Bundle
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowManager
 import android.widget.*
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
@@ -468,6 +469,7 @@ class RecorderActivity : AppCompatActivity() {
             text = "00:00"
         }
         startTimer()
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
         // Calmer comet-style appearance while recording
         updateRecordButtonAppearance(RecordingVisualState.RECORDING)
@@ -492,18 +494,20 @@ class RecorderActivity : AppCompatActivity() {
                         audioVisualizer.updateAudioData(chunk)
                     }
                 }
+                if (isRecording) {
+                    Log.w(TAG, "Recording stream ended unexpectedly")
+                    resetAfterRecordingFailure("Recording interrupted")
+                }
             } catch (e: Exception) {
                 Log.e(TAG, "Recording error", e)
-                withContext(Dispatchers.Main) {
-                    Toast.makeText(this@RecorderActivity, "Recording error: ${e.message}", Toast.LENGTH_SHORT).show()
-                    resetRecording()
-                }
+                resetAfterRecordingFailure("Recording interrupted")
             }
         }
     }
 
     private fun stopRecording() {
         isRecording = false
+        clearKeepScreenOn()
         recordingJob?.cancel()
         recordingJob = null
         timerJob?.cancel()
@@ -600,6 +604,7 @@ class RecorderActivity : AppCompatActivity() {
         recordingJob = null
         timerJob?.cancel()
         timerJob = null
+        clearKeepScreenOn()
 
         if (isRecording) {
             scope.launch(Dispatchers.IO) {
@@ -622,6 +627,7 @@ class RecorderActivity : AppCompatActivity() {
     private fun resetRecording() {
         isRecording = false
         isProcessingState = false
+        clearKeepScreenOn()
         currentTranscription = ""
         transcriptionText.text = ""
         transcriptionText.visibility = View.GONE
@@ -642,8 +648,28 @@ class RecorderActivity : AppCompatActivity() {
         updateRecordButtonAppearance(RecordingVisualState.READY)
     }
 
+    private suspend fun resetAfterRecordingFailure(message: String) {
+        withContext(Dispatchers.Main) {
+            Toast.makeText(this@RecorderActivity, message, Toast.LENGTH_SHORT).show()
+            resetRecording()
+        }
+    }
+
+    private fun clearKeepScreenOn() {
+        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (isRecording) {
+            Log.w(TAG, "Recorder lost foreground while recording; cancelling to avoid stale state")
+            discardRecording()
+        }
+    }
+
     override fun onDestroy() {
         super.onDestroy()
+        clearKeepScreenOn()
         recordingJob?.cancel()
         if (isRecording) {
             audioRecorder?.stop()
