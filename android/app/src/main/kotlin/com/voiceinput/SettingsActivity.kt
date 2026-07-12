@@ -83,7 +83,7 @@ class SettingsActivity : AppCompatActivity() {
             val selectedEngine = prefs.transcriptionEngine
             val moonshineAvailable = File(
                 ConfigRepository(this@SettingsActivity).getModelsDir(),
-                "moonshine-medium-streaming"
+                com.voiceinput.core.TranscriptionEngineFactory.MOONSHINE_MODEL_DIR
             ).isDirectory
             addView(createCard(
                 "🧠 Engine: ${engineDisplayName(selectedEngine)}",
@@ -239,7 +239,10 @@ class SettingsActivity : AppCompatActivity() {
 
     private fun engineDisplayName(engine: TranscriptionEngineType): String = when (engine) {
         TranscriptionEngineType.WHISPER -> "Whisper Small INT8 (161 MB)"
-        TranscriptionEngineType.MOONSHINE -> "Moonshine Small Streaming"
+        // Derived from the actual model dir so the label can't drift from what loads.
+        TranscriptionEngineType.MOONSHINE -> com.voiceinput.core.TranscriptionEngineFactory.MOONSHINE_MODEL_DIR
+            .removePrefix("moonshine-").split("-").joinToString(" ") { it.replaceFirstChar { c -> c.uppercase() } }
+            .let { "Moonshine $it" }
     }
 
     private fun engineCardDescription(

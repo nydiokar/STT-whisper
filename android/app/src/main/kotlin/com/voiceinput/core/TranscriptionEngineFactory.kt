@@ -16,7 +16,9 @@ import java.io.File
 object TranscriptionEngineFactory {
 
     private const val TAG = "EngineFactory"
-    private const val MOONSHINE_MODEL_DIR = "moonshine-medium-streaming"
+
+    /** On-disk model dir name for the active Moonshine build (single source of truth). */
+    const val MOONSHINE_MODEL_DIR = "moonshine-medium-streaming"
 
     data class Result(
         val engine: TranscriptionEngine,
