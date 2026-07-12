@@ -360,10 +360,24 @@ class BareWhisperBenchmark(private val context: Context) {
                 )
             }
 
-            val result = moonshineEngine.transcribe(audioData)
+            // Drive the streaming API (start/feedAudio 100ms/stop) to exercise the
+            // same path the IME uses, not the batch one-shot.
+            val committed = StringBuilder()
+            moonshineEngine.startStream { line ->
+                if (committed.isNotEmpty()) committed.append(' ')
+                committed.append(line)
+            }
+            val chunkBytes = 3200 // 100ms @ 16kHz mono PCM16
+            var offset = 0
+            while (offset < audioData.size) {
+                val end = minOf(offset + chunkBytes, audioData.size)
+                moonshineEngine.feedAudio(audioData.copyOfRange(offset, end))
+                offset = end
+            }
+            val streamFinal = moonshineEngine.stopStream()
             val elapsedMs = System.currentTimeMillis() - startTime
-            val text = result.text.trim()
-            Log.i(TAG, "Replay Moonshine result: ${elapsedMs}ms, text='$text'")
+            val text = streamFinal.ifEmpty { committed.toString() }.trim()
+            Log.i(TAG, "Replay Moonshine STREAMING result: ${elapsedMs}ms, text='$text'")
             BenchmarkResult(
                 modelName = modelName,
                 audioLengthSec = audioLengthSec,
