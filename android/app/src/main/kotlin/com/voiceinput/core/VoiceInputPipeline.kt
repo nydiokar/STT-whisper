@@ -166,6 +166,10 @@ class VoiceInputPipeline(
             val error = IllegalStateException("Failed to start audio recording")
             Log.e(TAG, "Failed to start recording", error)
             memoryManager.logMemoryStatusImmediate("After recording start FAILED")
+            isRunning.set(false)
+            scope.launch(Dispatchers.Main) {
+                onError?.invoke(error)
+            }
             return
         }
 
@@ -177,6 +181,10 @@ class VoiceInputPipeline(
             val error = IllegalStateException("Failed to start audio processor")
             Log.e(TAG, "Failed to start audio processor", error)
             memoryManager.logMemoryStatusImmediate("After processor start FAILED")
+            isRunning.set(false)
+            scope.launch(Dispatchers.Main) {
+                onError?.invoke(error)
+            }
             return
         }
 

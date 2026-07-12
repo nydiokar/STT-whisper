@@ -5,14 +5,18 @@ plugins {
 
 android {
     namespace = "com.voiceinput"
-    compileSdk = 34
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.voiceinput"
-        minSdk = 26  // Android 8.0 (required by whisperlib)
-        targetSdk = 34
+        minSdk = 35  // Android 15+ required by Moonshine Voice
+        targetSdk = 36
         versionCode = 2
         versionName = "1.1.0-stitching"
+
+        ndk {
+            abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64")
+        }
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -50,6 +54,18 @@ android {
         // Show all warnings but don't fail build
         checkAllWarnings = true
     }
+
+    packaging {
+        jniLibs {
+            // Moonshine bundles a custom ONNX Runtime 1.23.0 build used by libmoonshine-jni.
+            // Keep that native runtime and use the explicit ONNX dependency for Java/Kotlin APIs.
+            pickFirsts += setOf(
+                "lib/arm64-v8a/libonnxruntime.so",
+                "lib/armeabi-v7a/libonnxruntime.so",
+                "lib/x86_64/libonnxruntime.so"
+            )
+        }
+    }
 }
 
 dependencies {
@@ -72,9 +88,12 @@ dependencies {
     // Preferences
     implementation("androidx.preference:preference-ktx:1.2.1")
 
-    // ONNX Runtime (for both Silero VAD and Whisper)
-    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.19.0")
-    implementation("com.microsoft.onnxruntime:onnxruntime-extensions-android:0.12.4")
+    // Moonshine Voice (second on-device ASR engine; Android 15+)
+    implementation("ai.moonshine:moonshine-voice:0.0.68")
+
+    // ONNX Runtime (Java/Kotlin APIs for Silero VAD and Whisper; native runtime supplied by Moonshine)
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.23.0")
+    implementation("com.microsoft.onnxruntime:onnxruntime-extensions-android:0.13.0")
 
     // JSON (for config) - updated version
     implementation("com.google.code.gson:gson:2.10.1")

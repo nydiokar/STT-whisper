@@ -25,7 +25,7 @@ The Android app is currently a single native Android application with:
 Current model/runtime facts:
 
 - Whisper models are packaged under `android/app/src/main/assets/models`.
-- The app already depends on `com.microsoft.onnxruntime:onnxruntime-android:1.19.0` and `onnxruntime-extensions-android:0.12.4`.
+- The app depends on `com.microsoft.onnxruntime:onnxruntime-android:1.23.0` and `onnxruntime-extensions-android:0.13.0`.
 - There is no Gradle version catalog; dependencies are declared directly in `android/app/build.gradle.kts`.
 - There is no `SpeechEngine`, `TranscriptionCoordinator`, `TranscriptionCapability`, `ModelRegistry`, or `ModelDownloadManager`.
 - The native recorder and IME instantiate their own `AudioRecorder`, `WhisperEngine`, and `VoiceInputPipeline`.
@@ -118,11 +118,11 @@ Required correction:
 
 ```kotlin
 dependencies {
-    implementation("ai.moonshine:moonshine-voice:0.0.62")
+    implementation("ai.moonshine:moonshine-voice:0.0.68")
 }
 ```
 
-Before implementation, verify the latest stable Maven version. As of this review, MavenRepository lists `0.0.62` as the latest indexed `ai.moonshine:moonshine-voice` version, published on 2026-06-02.
+Before implementation, verify the latest stable Maven version. As of 2026-07-12, Maven Central lists `0.0.68` as the latest indexed `ai.moonshine:moonshine-voice` version.
 
 ### 3.6 ONNX Runtime collision risk is higher than the previous spec admits
 
@@ -207,7 +207,7 @@ Do not introduce `TranscriptionCapability`, external caller ownership, model dow
 
 Tasks:
 
-- Add `implementation("ai.moonshine:moonshine-voice:0.0.62")` in `android/app/build.gradle.kts`.
+- Add `implementation("ai.moonshine:moonshine-voice:0.0.68")` in `android/app/build.gradle.kts`.
 - Run Gradle dependency inspection and debug build.
 - Inspect the library API from local Gradle cache or official example source.
 - Confirm whether Moonshine can consume existing PCM chunks or requires its own microphone transcriber.
@@ -215,7 +215,9 @@ Tasks:
 
 Verified findings from local execution on 2026-07-11:
 
-- `ai.moonshine:moonshine-voice:0.0.62` resolves, but declares `minSdkVersion="35"`; this app is `minSdk = 26`, so the debug manifest merge fails before APK packaging.
+- `ai.moonshine:moonshine-voice:0.0.62` resolved, but declared `minSdkVersion="35"`; the previous app config was `minSdk = 26`, so the debug manifest merge failed before APK packaging.
+- On 2026-07-12, the app minSdk was raised to 35, compile/target SDK were raised to 36, Moonshine was updated to `0.0.68`, and ONNX Runtime was aligned to Moonshine's embedded `1.23.0` native runtime with extensions `0.13.0`.
+- `0.0.68` still packages `libonnxruntime.so`. The debug APK now uses `pickFirst` for `libonnxruntime.so` and dependency order keeps Moonshine's bundled runtime. The APK ABI set is constrained to Moonshine's shipped ABIs: `arm64-v8a`, `armeabi-v7a`, and `x86_64`.
 - The AAR packages `jni/arm64-v8a/libonnxruntime.so` alongside `libmoonshine.so` and `libmoonshine-jni.so`, so ONNX native library packaging must still be checked if a compatible artifact or approved minSdk path is used.
 - The Java API exposes `Transcriber.transcribeWithoutStreaming(float[], ...)`, `Transcriber.addAudio(float[], ...)`, and stream handles, so app-owned PCM remains a viable integration path; `MicTranscriber` is optional and owns microphone capture.
 - `JNI.MOONSHINE_MODEL_ARCH_SMALL_STREAMING` is constant value `4`.
