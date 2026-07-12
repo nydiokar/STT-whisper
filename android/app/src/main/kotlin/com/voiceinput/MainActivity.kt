@@ -14,6 +14,7 @@ import android.widget.*
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.widget.PopupMenu
 import androidx.core.content.FileProvider
+import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.voiceinput.data.Note
@@ -21,6 +22,7 @@ import com.voiceinput.data.NotesRepository
 import java.text.SimpleDateFormat
 import java.util.*
 import java.io.File
+import kotlinx.coroutines.launch
 
 /**
  * Main activity showing history of all voice notes
@@ -32,6 +34,14 @@ import java.io.File
  * - Accent: #4CAF50 (green)
  */
 class MainActivity : AppCompatActivity() {
+
+    companion object {
+        private const val TAG = "MainActivity"
+        private const val EXTRA_RUN_MOONSHINE_JFK = "com.voiceinput.extra.RUN_MOONSHINE_JFK"
+        private const val EXTRA_RUN_MOONSHINE_RECORDER = "com.voiceinput.extra.RUN_MOONSHINE_RECORDER"
+        private const val EXTRA_TRANSCRIPTION_ENGINE = "com.voiceinput.extra.TRANSCRIPTION_ENGINE"
+        private const val ENGINE_MOONSHINE = "moonshine"
+    }
 
     private lateinit var repository: NotesRepository
     private lateinit var recyclerView: RecyclerView
@@ -109,8 +119,39 @@ class MainActivity : AppCompatActivity() {
         recyclerView.adapter = adapter
 
         loadNotes()
+        maybeLaunchMoonshineRecorderDiagnostic()
+        maybeRunMoonshineJfkDiagnostic()
     }
 
+    private fun maybeLaunchMoonshineRecorderDiagnostic() {
+        if (!intent.getBooleanExtra(EXTRA_RUN_MOONSHINE_RECORDER, false)) {
+            return
+        }
+
+        intent.removeExtra(EXTRA_RUN_MOONSHINE_RECORDER)
+        android.util.Log.i(TAG, "Launching Moonshine recorder diagnostic")
+        startActivity(Intent(this, RecorderActivity::class.java).apply {
+            putExtra(EXTRA_TRANSCRIPTION_ENGINE, ENGINE_MOONSHINE)
+        })
+    }
+
+    private fun maybeRunMoonshineJfkDiagnostic() {
+        if (!intent.getBooleanExtra(EXTRA_RUN_MOONSHINE_JFK, false)) {
+            return
+        }
+
+        intent.removeExtra(EXTRA_RUN_MOONSHINE_JFK)
+        lifecycleScope.launch {
+            val result = BareWhisperBenchmark(this@MainActivity).benchmarkMoonshineWithJFKAudio()
+            if (result.success) {
+                android.util.Log.i(TAG, "Moonshine JFK diagnostic success: ${result.transcriptionTimeMs}ms, text='${result.transcribedText}'")
+                Toast.makeText(this@MainActivity, "Moonshine JFK: ${result.transcribedText.take(60)}", Toast.LENGTH_LONG).show()
+            } else {
+                android.util.Log.e(TAG, "Moonshine JFK diagnostic failed: ${result.error}")
+                Toast.makeText(this@MainActivity, "Moonshine JFK failed: ${result.error}", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
     override fun onResume() {
         super.onResume()
         loadNotes()

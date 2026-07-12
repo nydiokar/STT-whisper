@@ -74,12 +74,7 @@ class MoonshineTranscriptionEngine(
 
             val startTimeMs = System.currentTimeMillis()
             val audioFloats = TensorUtils.convertPcmToFloatArray(audioData)
-            val transcript = JNI.moonshineTranscribeWithoutStreaming(
-                transcriberHandle,
-                audioFloats,
-                audioFloats.size,
-                0
-            )
+            val transcript = transcribeStreaming(audioFloats)
 
             TranscriptionResult(
                 text = transcript?.text().orEmpty().trim(),
@@ -101,6 +96,31 @@ class MoonshineTranscriptionEngine(
         )
     }
 
+    private fun transcribeStreaming(audioFloats: FloatArray): Transcript? {
+        val handle = transcriberHandle
+        val streamHandle = JNI.moonshineCreateStream(handle, 0)
+        check(streamHandle >= 0) { "Failed to create Moonshine stream" }
+
+        return try {
+            JNI.moonshineStartStream(handle, streamHandle)
+
+            var latestTranscript: Transcript? = null
+            var offset = 0
+            val chunkSizeSamples = 8000
+            while (offset < audioFloats.size) {
+                val end = minOf(offset + chunkSizeSamples, audioFloats.size)
+                val chunk = audioFloats.copyOfRange(offset, end)
+                JNI.moonshineAddAudioToStream(handle, streamHandle, chunk, chunk.size, 0)
+                latestTranscript = JNI.moonshineTranscribeStream(handle, streamHandle, 0)
+                offset = end
+            }
+
+            JNI.moonshineStopStream(handle, streamHandle)
+            JNI.moonshineTranscribeStream(handle, streamHandle, 1) ?: latestTranscript
+        } finally {
+            JNI.moonshineFreeStream(handle, streamHandle)
+        }
+    }
     override fun release() {
         val handle = transcriberHandle
         if (handle >= 0) {

@@ -209,14 +209,16 @@ class BareWhisperBenchmark(private val context: Context) {
 
             moonshineEngine.release()
 
+            val transcribedText = result.text.trim()
             return@withContext BenchmarkResult(
                 modelName = "moonshine-small-streaming",
                 audioLengthSec = audioLengthSec,
                 threadCount = threadCount,
                 transcriptionTimeMs = elapsedMs,
                 realTimeFactor = realTimeFactor,
-                transcribedText = result.text,
-                success = true
+                transcribedText = transcribedText,
+                success = transcribedText.isNotEmpty(),
+                error = if (transcribedText.isEmpty()) "Moonshine returned empty transcript for JFK audio" else null
             )
 
         } catch (e: Exception) {

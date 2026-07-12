@@ -69,6 +69,8 @@ class RecorderActivity : AppCompatActivity() {
     companion object {
         private const val TAG = "RecorderActivity"
         private const val PERMISSION_REQUEST_CODE = 1001
+        private const val EXTRA_TRANSCRIPTION_ENGINE = "com.voiceinput.extra.TRANSCRIPTION_ENGINE"
+        private const val ENGINE_MOONSHINE = "moonshine"
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -515,8 +517,10 @@ class RecorderActivity : AppCompatActivity() {
         configRepository: ConfigRepository,
         language: String
     ): TranscriptionEngine? {
+        val requestedEngine = intent?.getStringExtra(EXTRA_TRANSCRIPTION_ENGINE)
+        val moonshineRequested = requestedEngine == ENGINE_MOONSHINE
         val moonshineModelDir = java.io.File(configRepository.getModelsDir(), "moonshine-small-streaming")
-        if (moonshineModelDir.isDirectory) {
+        if (moonshineRequested && moonshineModelDir.isDirectory) {
             val moonshineEngine = MoonshineTranscriptionEngine(
                 modelDir = moonshineModelDir,
                 language = language
@@ -526,7 +530,11 @@ class RecorderActivity : AppCompatActivity() {
                 return moonshineEngine
             }
             moonshineEngine.release()
-            Log.w(TAG, "Moonshine model directory exists but failed to initialize; falling back to Whisper")
+            Log.w(TAG, "Requested Moonshine model directory exists but failed to initialize; falling back to Whisper")
+        }
+
+        if (requestedEngine != null && !moonshineRequested) {
+            Log.w(TAG, "Unknown transcription engine request: $requestedEngine; using Whisper")
         }
 
         val whisperEngine = WhisperEngine(this@RecorderActivity, language = language)
