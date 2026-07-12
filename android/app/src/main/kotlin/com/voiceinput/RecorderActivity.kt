@@ -13,10 +13,9 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import com.voiceinput.core.AudioRecorder
-import com.voiceinput.core.MoonshineTranscriptionEngine
 import com.voiceinput.core.TranscriptionEngine
+import com.voiceinput.core.TranscriptionEngineFactory
 import com.voiceinput.core.VoiceInputPipeline
-import com.voiceinput.core.WhisperEngine
 import com.voiceinput.config.ConfigRepository
 import com.voiceinput.data.Note
 import com.voiceinput.data.NotesRepository
@@ -69,6 +68,8 @@ class RecorderActivity : AppCompatActivity() {
     companion object {
         private const val TAG = "RecorderActivity"
         private const val PERMISSION_REQUEST_CODE = 1001
+        private const val EXTRA_TRANSCRIPTION_ENGINE = "com.voiceinput.extra.TRANSCRIPTION_ENGINE"
+        private const val ENGINE_MOONSHINE = "moonshine"
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -515,28 +516,23 @@ class RecorderActivity : AppCompatActivity() {
         configRepository: ConfigRepository,
         language: String
     ): TranscriptionEngine? {
-        val moonshineModelDir = java.io.File(configRepository.getModelsDir(), "moonshine-small-streaming")
-        if (moonshineModelDir.isDirectory) {
-            val moonshineEngine = MoonshineTranscriptionEngine(
-                modelDir = moonshineModelDir,
-                language = language
-            )
-            if (moonshineEngine.initialize()) {
-                Log.i(TAG, "Using Moonshine engine from ${moonshineModelDir.absolutePath}")
-                return moonshineEngine
+        // An explicit intent extra (used by diagnostics) overrides the saved
+        // preference; otherwise honor the user's engine choice.
+        val requestedEngine = intent?.getStringExtra(EXTRA_TRANSCRIPTION_ENGINE)
+        val requestedType = when (requestedEngine) {
+            ENGINE_MOONSHINE -> com.voiceinput.config.TranscriptionEngineType.MOONSHINE
+            null -> com.voiceinput.config.PreferencesManager(this@RecorderActivity).transcriptionEngine
+            else -> {
+                Log.w(TAG, "Unknown transcription engine request: $requestedEngine; using saved preference")
+                com.voiceinput.config.PreferencesManager(this@RecorderActivity).transcriptionEngine
             }
-            moonshineEngine.release()
-            Log.w(TAG, "Moonshine model directory exists but failed to initialize; falling back to Whisper")
         }
 
-        val whisperEngine = WhisperEngine(this@RecorderActivity, language = language)
-        return if (whisperEngine.initialize()) {
-            Log.i(TAG, "Using Whisper engine")
-            whisperEngine
-        } else {
-            whisperEngine.release()
-            null
-        }
+        return TranscriptionEngineFactory.create(
+            context = this@RecorderActivity,
+            requested = requestedType,
+            language = language
+        )?.engine
     }
 
     private fun stopRecording() {
@@ -562,6 +558,7 @@ class RecorderActivity : AppCompatActivity() {
 
                 // Transcribe the audio
                 if (recordedAudio.isNotEmpty()) {
+                    saveDiagnosticRecording(recordedAudio)
                     val pipeline = voicePipeline
                     if (pipeline == null) {
                         runOnUiThread {
@@ -615,6 +612,17 @@ class RecorderActivity : AppCompatActivity() {
         }
     }
 
+    private fun saveDiagnosticRecording(audioData: ByteArray) {
+        try {
+            val diagnosticsDir = java.io.File(filesDir, "voice_input_data/diagnostics")
+            diagnosticsDir.mkdirs()
+            val outputFile = java.io.File(diagnosticsDir, "last_recorder_audio.pcm")
+            outputFile.writeBytes(audioData)
+            Log.i(TAG, "Saved diagnostic recorder PCM: ${outputFile.absolutePath} (${audioData.size} bytes)")
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to save diagnostic recorder PCM", e)
+        }
+    }
     private fun saveRecording() {
         if (currentTranscription.isEmpty()) {
             Toast.makeText(this, "No transcription to save", Toast.LENGTH_SHORT).show()

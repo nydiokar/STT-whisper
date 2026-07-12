@@ -10,6 +10,9 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.cardview.widget.CardView
 import androidx.core.content.ContextCompat
 import com.voiceinput.config.ConfigRepository
+import com.voiceinput.config.PreferencesManager
+import com.voiceinput.config.TranscriptionEngineType
+import java.io.File
 
 /**
  * Settings Activity for Voice Input IME
@@ -74,13 +77,35 @@ class SettingsActivity : AppCompatActivity() {
                 startActivity(Intent(this@SettingsActivity, HelpActivity::class.java))
             })
 
+            // Engine selection (tap to switch; takes effect next time the
+            // keyboard/service initializes).
+            val prefs = PreferencesManager(this@SettingsActivity)
+            val selectedEngine = prefs.transcriptionEngine
+            val moonshineAvailable = File(
+                ConfigRepository(this@SettingsActivity).getModelsDir(),
+                com.voiceinput.core.TranscriptionEngineFactory.MOONSHINE_MODEL_DIR
+            ).isDirectory
+            addView(createCard(
+                "🧠 Engine: ${engineDisplayName(selectedEngine)}",
+                engineCardDescription(selectedEngine, moonshineAvailable)
+            ) {
+                val next = if (selectedEngine == TranscriptionEngineType.WHISPER) {
+                    TranscriptionEngineType.MOONSHINE
+                } else {
+                    TranscriptionEngineType.WHISPER
+                }
+                prefs.transcriptionEngine = next
+                // Rebuild the settings view to reflect the new selection.
+                setContentView(createSettingsLayout())
+            })
+
             // Current Settings Info
             val config = ConfigRepository(this@SettingsActivity).load()
             addView(createInfoCard(
                 "⚙️ Current Settings",
                 """
                 Version: $installedVersionName ($installedVersionCode)
-                Model: Whisper Small INT8 (161 MB)
+                Selected Engine: ${engineDisplayName(selectedEngine)}
                 Language: ${config.transcription.language}
                 Max Duration: Manual stop
                 Sample Rate: ${config.audio.sampleRate} Hz
@@ -210,6 +235,31 @@ class SettingsActivity : AppCompatActivity() {
 
         card.addView(cardContent)
         return card
+    }
+
+    private fun engineDisplayName(engine: TranscriptionEngineType): String = when (engine) {
+        TranscriptionEngineType.WHISPER -> "Whisper Small INT8 (161 MB)"
+        // Derived from the actual model dir so the label can't drift from what loads.
+        TranscriptionEngineType.MOONSHINE -> com.voiceinput.core.TranscriptionEngineFactory.MOONSHINE_MODEL_DIR
+            .removePrefix("moonshine-").split("-").joinToString(" ") { it.replaceFirstChar { c -> c.uppercase() } }
+            .let { "Moonshine $it" }
+    }
+
+    private fun engineCardDescription(
+        engine: TranscriptionEngineType,
+        moonshineAvailable: Boolean
+    ): String {
+        val tapHint = "Tap to switch. Applies next time the keyboard initializes."
+        return when (engine) {
+            TranscriptionEngineType.WHISPER ->
+                "Currently using Whisper. $tapHint"
+            TranscriptionEngineType.MOONSHINE ->
+                if (moonshineAvailable) {
+                    "Currently using Moonshine (faster). $tapHint"
+                } else {
+                    "Moonshine selected but model files are missing — will fall back to Whisper until installed. $tapHint"
+                }
+        }
     }
 
     private fun dpToPx(dp: Int): Int {

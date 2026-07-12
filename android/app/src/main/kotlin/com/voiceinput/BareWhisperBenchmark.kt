@@ -149,7 +149,7 @@ class BareWhisperBenchmark(private val context: Context) {
      * Run definitive benchmark with Moonshine Small Streaming and pre-recorded JFK audio.
      */
     suspend fun benchmarkMoonshineWithJFKAudio(
-        modelDir: File = File(context.filesDir, "voice_input_data/models/moonshine-small-streaming")
+        modelDir: File = File(context.filesDir, "voice_input_data/models/moonshine-medium-streaming")
     ): BenchmarkResult = withContext(Dispatchers.IO) {
         Log.i(TAG, "========================================")
         Log.i(TAG, "BARE MOONSHINE BENCHMARK - JFK Audio")
@@ -163,7 +163,7 @@ class BareWhisperBenchmark(private val context: Context) {
             val modelLoaded = moonshineEngine.initialize()
             if (!modelLoaded) {
                 return@withContext BenchmarkResult(
-                    modelName = "moonshine-small-streaming",
+                    modelName = "moonshine-medium-streaming",
                     audioLengthSec = 0f,
                     threadCount = 0,
                     transcriptionTimeMs = 0,
@@ -177,7 +177,7 @@ class BareWhisperBenchmark(private val context: Context) {
             val audioData = loadJFKAudio()
             if (audioData == null) {
                 return@withContext BenchmarkResult(
-                    modelName = "moonshine-small-streaming",
+                    modelName = "moonshine-medium-streaming",
                     audioLengthSec = 0f,
                     threadCount = 0,
                     transcriptionTimeMs = 0,
@@ -209,21 +209,23 @@ class BareWhisperBenchmark(private val context: Context) {
 
             moonshineEngine.release()
 
+            val transcribedText = result.text.trim()
             return@withContext BenchmarkResult(
-                modelName = "moonshine-small-streaming",
+                modelName = "moonshine-medium-streaming",
                 audioLengthSec = audioLengthSec,
                 threadCount = threadCount,
                 transcriptionTimeMs = elapsedMs,
                 realTimeFactor = realTimeFactor,
-                transcribedText = result.text,
-                success = true
+                transcribedText = transcribedText,
+                success = transcribedText.isNotEmpty(),
+                error = if (transcribedText.isEmpty()) "Moonshine returned empty transcript for JFK audio" else null
             )
 
         } catch (e: Exception) {
             Log.e(TAG, "Moonshine benchmark failed", e)
             moonshineEngine.release()
             return@withContext BenchmarkResult(
-                modelName = "moonshine-small-streaming",
+                modelName = "moonshine-medium-streaming",
                 audioLengthSec = 0f,
                 threadCount = 0,
                 transcriptionTimeMs = 0,
@@ -239,7 +241,7 @@ class BareWhisperBenchmark(private val context: Context) {
      * Run Whisper and Moonshine on the same JFK asset for side-by-side comparison.
      */
     suspend fun benchmarkBothWithJFKAudio(
-        moonshineModelDir: File = File(context.filesDir, "voice_input_data/models/moonshine-small-streaming")
+        moonshineModelDir: File = File(context.filesDir, "voice_input_data/models/moonshine-medium-streaming")
     ): List<BenchmarkResult> = withContext(Dispatchers.IO) {
         listOf(
             benchmarkWithJFKAudio(),
@@ -247,6 +249,161 @@ class BareWhisperBenchmark(private val context: Context) {
         )
     }
 
+    /**
+     * Run Whisper and Moonshine on the exact last RecorderActivity PCM capture.
+     */
+    suspend fun benchmarkBothWithLastRecorderAudio(
+        moonshineModelDir: File = File(context.filesDir, "voice_input_data/models/moonshine-medium-streaming")
+    ): List<BenchmarkResult> = withContext(Dispatchers.IO) {
+        val audioFile = File(context.filesDir, "voice_input_data/diagnostics/last_recorder_audio.pcm")
+        if (!audioFile.isFile) {
+            val missingResult = BenchmarkResult(
+                modelName = "last-recorder-audio",
+                audioLengthSec = 0f,
+                threadCount = Runtime.getRuntime().availableProcessors(),
+                transcriptionTimeMs = 0L,
+                realTimeFactor = 0f,
+                transcribedText = "",
+                success = false,
+                error = "Recorder PCM capture not found at ${audioFile.absolutePath}"
+            )
+            return@withContext listOf(missingResult)
+        }
+
+        val audioData = audioFile.readBytes()
+        Log.i(TAG, "========================================")
+        Log.i(TAG, "LAST RECORDER PCM REPLAY")
+        Log.i(TAG, "Audio file: ${audioFile.absolutePath}")
+        Log.i(TAG, "Audio bytes: ${audioData.size}")
+        Log.i(TAG, "Audio length: ${audioData.size / (SAMPLE_RATE * 2).toFloat()}s")
+        Log.i(TAG, "========================================")
+
+        listOf(
+            benchmarkWhisperAudio("whisper-last-recorder", audioData),
+            benchmarkMoonshineAudio("moonshine-last-recorder", audioData, moonshineModelDir)
+        )
+    }
+
+    private suspend fun benchmarkWhisperAudio(
+        modelName: String,
+        audioData: ByteArray
+    ): BenchmarkResult {
+        val whisperEngine = WhisperEngine(context)
+        val audioLengthSec = audioData.size / (SAMPLE_RATE * 2).toFloat()
+        val startTime = System.currentTimeMillis()
+
+        return try {
+            if (!whisperEngine.initialize()) {
+                return BenchmarkResult(
+                    modelName = modelName,
+                    audioLengthSec = audioLengthSec,
+                    threadCount = Runtime.getRuntime().availableProcessors(),
+                    transcriptionTimeMs = 0L,
+                    realTimeFactor = 0f,
+                    transcribedText = "",
+                    success = false,
+                    error = "Failed to initialize Whisper"
+                )
+            }
+
+            val result = whisperEngine.transcribe(audioData)
+            val elapsedMs = System.currentTimeMillis() - startTime
+            val text = result.text.trim()
+            Log.i(TAG, "Replay Whisper result: ${elapsedMs}ms, text='$text'")
+            BenchmarkResult(
+                modelName = modelName,
+                audioLengthSec = audioLengthSec,
+                threadCount = Runtime.getRuntime().availableProcessors(),
+                transcriptionTimeMs = elapsedMs,
+                realTimeFactor = elapsedMs / (audioLengthSec * 1000),
+                transcribedText = text,
+                success = text.isNotEmpty(),
+                error = if (text.isEmpty()) "Whisper returned empty transcript for recorder PCM" else null
+            )
+        } catch (e: Exception) {
+            Log.e(TAG, "Replay Whisper failed", e)
+            BenchmarkResult(
+                modelName = modelName,
+                audioLengthSec = audioLengthSec,
+                threadCount = Runtime.getRuntime().availableProcessors(),
+                transcriptionTimeMs = System.currentTimeMillis() - startTime,
+                realTimeFactor = 0f,
+                transcribedText = "",
+                success = false,
+                error = e.message
+            )
+        } finally {
+            whisperEngine.release()
+        }
+    }
+
+    private suspend fun benchmarkMoonshineAudio(
+        modelName: String,
+        audioData: ByteArray,
+        modelDir: File
+    ): BenchmarkResult {
+        val moonshineEngine = MoonshineTranscriptionEngine(modelDir = modelDir)
+        val audioLengthSec = audioData.size / (SAMPLE_RATE * 2).toFloat()
+        val startTime = System.currentTimeMillis()
+
+        return try {
+            if (!moonshineEngine.initialize()) {
+                return BenchmarkResult(
+                    modelName = modelName,
+                    audioLengthSec = audioLengthSec,
+                    threadCount = Runtime.getRuntime().availableProcessors(),
+                    transcriptionTimeMs = 0L,
+                    realTimeFactor = 0f,
+                    transcribedText = "",
+                    success = false,
+                    error = "Failed to initialize Moonshine from ${modelDir.absolutePath}"
+                )
+            }
+
+            // Drive the streaming API (start/feedAudio 100ms/stop) to exercise the
+            // same path the IME uses, not the batch one-shot.
+            val committed = StringBuilder()
+            moonshineEngine.startStream { line ->
+                if (committed.isNotEmpty()) committed.append(' ')
+                committed.append(line)
+            }
+            val chunkBytes = 3200 // 100ms @ 16kHz mono PCM16
+            var offset = 0
+            while (offset < audioData.size) {
+                val end = minOf(offset + chunkBytes, audioData.size)
+                moonshineEngine.feedAudio(audioData.copyOfRange(offset, end))
+                offset = end
+            }
+            val streamFinal = moonshineEngine.stopStream()
+            val elapsedMs = System.currentTimeMillis() - startTime
+            val text = streamFinal.ifEmpty { committed.toString() }.trim()
+            Log.i(TAG, "Replay Moonshine STREAMING result: ${elapsedMs}ms, text='$text'")
+            BenchmarkResult(
+                modelName = modelName,
+                audioLengthSec = audioLengthSec,
+                threadCount = Runtime.getRuntime().availableProcessors(),
+                transcriptionTimeMs = elapsedMs,
+                realTimeFactor = elapsedMs / (audioLengthSec * 1000),
+                transcribedText = text,
+                success = text.isNotEmpty(),
+                error = if (text.isEmpty()) "Moonshine returned empty transcript for recorder PCM" else null
+            )
+        } catch (e: Exception) {
+            Log.e(TAG, "Replay Moonshine failed", e)
+            BenchmarkResult(
+                modelName = modelName,
+                audioLengthSec = audioLengthSec,
+                threadCount = Runtime.getRuntime().availableProcessors(),
+                transcriptionTimeMs = System.currentTimeMillis() - startTime,
+                realTimeFactor = 0f,
+                transcribedText = "",
+                success = false,
+                error = e.message
+            )
+        } finally {
+            moonshineEngine.release()
+        }
+    }
     /**
      * Run benchmark with synthetic audio (for testing without JFK file)
      */

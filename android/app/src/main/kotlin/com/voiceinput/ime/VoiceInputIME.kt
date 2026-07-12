@@ -9,8 +9,9 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import com.voiceinput.core.AudioRecorder
+import com.voiceinput.core.TranscriptionEngine
+import com.voiceinput.core.TranscriptionEngineFactory
 import com.voiceinput.core.VoiceInputPipeline
-import com.voiceinput.core.WhisperEngine
 import com.voiceinput.core.TextProcessor
 import com.voiceinput.config.ConfigRepository
 import com.voiceinput.config.PreferencesManager
@@ -58,7 +59,7 @@ class VoiceInputIME : InputMethodService(), LifecycleOwner {
 
     // Voice processing components (lazy init to save memory)
     private var audioRecorder: AudioRecorder? = null
-    private var whisperEngine: WhisperEngine? = null
+    private var transcriptionEngine: TranscriptionEngine? = null
     private val textProcessor = TextProcessor()  // For filtering hallucinations + smart formatting
     private var voicePipeline: VoiceInputPipeline? = null
 
@@ -198,19 +199,21 @@ class VoiceInputIME : InputMethodService(), LifecycleOwner {
                     initialize()
                 }
 
-                // Initialize Whisper engine (heavy - do in background)
-                whisperEngine = WhisperEngine(
+                // Initialize the user-selected engine (heavy - do in background).
+                // Moonshine falls back to Whisper if its model files are missing.
+                val engineResult = TranscriptionEngineFactory.create(
                     context = this@VoiceInputIME,
-                    language = config.transcription.language
-                ).apply {
-                    initializeFromAssets("models/")
-                }
+                    requested = preferencesManager.transcriptionEngine,
+                    language = config.transcription.language,
+                    whisperAssetPath = "models/"
+                ) ?: throw IllegalStateException("No transcription engine could be initialized")
+                transcriptionEngine = engineResult.engine
 
                 // Initialize voice pipeline with VAD-based segmentation
                 voicePipeline = VoiceInputPipeline(
                     context = this@VoiceInputIME,
                     audioRecorder = audioRecorder!!,
-                    transcriptionEngine = whisperEngine!!,
+                    transcriptionEngine = engineResult.engine,
                     config = config,
                     onResult = null,
                     onAudioChunk = { chunk -> keyboardView?.updateAudioLevel(chunk) }
@@ -223,7 +226,7 @@ class VoiceInputIME : InputMethodService(), LifecycleOwner {
                 keyboardView?.showStatus("Ready to speak!")
                 keyboardView?.setMicrophoneEnabled(true)
 
-                Log.i(TAG, "Voice components initialized successfully")
+                Log.i(TAG, "Voice components initialized (engine=${engineResult.active}, requested=${engineResult.requested})")
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to initialize voice components", e)
                 keyboardView?.showError("Initialization failed: ${e.message}")
@@ -249,7 +252,7 @@ class VoiceInputIME : InputMethodService(), LifecycleOwner {
         }
 
         voicePipeline = null
-        whisperEngine = null
+        transcriptionEngine = null
         audioRecorder = null
         isInitialized = false
     }

@@ -49,7 +49,7 @@ class VoiceInputService : Service() {
     // Core components
     private var voicePipeline: VoiceInputPipeline? = null
     private var audioRecorder: AudioRecorder? = null
-    private var whisperEngine: WhisperEngine? = null
+    private var transcriptionEngine: com.voiceinput.core.TranscriptionEngine? = null
     private var memoryManager: MemoryManager? = null
 
     // State
@@ -99,16 +99,22 @@ class VoiceInputService : Service() {
                 // Initialize audio recorder
                 audioRecorder = AudioRecorder()
 
-                // Initialize Whisper engine (ONNX Runtime)
-                whisperEngine = WhisperEngine(this@VoiceInputService)
-                val initSuccess = whisperEngine!!.initialize()
+                // Initialize the user-selected engine (Moonshine falls back to Whisper).
+                val preferencesManager = com.voiceinput.config.PreferencesManager(this@VoiceInputService)
+                val engineResult = com.voiceinput.core.TranscriptionEngineFactory.create(
+                    context = this@VoiceInputService,
+                    requested = preferencesManager.transcriptionEngine,
+                    language = currentConfig!!.transcription.language
+                )
 
-                if (initSuccess) {
+                if (engineResult != null) {
+                    transcriptionEngine = engineResult.engine
+
                     // Initialize voice pipeline
                     voicePipeline = VoiceInputPipeline(
                         context = this@VoiceInputService,
                         audioRecorder = audioRecorder!!,
-                        transcriptionEngine = whisperEngine!!,
+                        transcriptionEngine = engineResult.engine,
                         config = currentConfig!!,
                         onResult = { result ->
                             handleTranscriptionResult(result)
@@ -116,10 +122,10 @@ class VoiceInputService : Service() {
                     )
 
                     isInitialized = true
-                    Log.i(TAG, "Service components initialized successfully")
+                    Log.i(TAG, "Service components initialized (engine=${engineResult.active}, requested=${engineResult.requested})")
                     notifyStatusChange(ServiceStatus.READY)
                 } else {
-                    Log.e(TAG, "Failed to initialize Whisper engine")
+                    Log.e(TAG, "Failed to initialize transcription engine")
                     notifyStatusChange(ServiceStatus.ERROR)
                 }
 
