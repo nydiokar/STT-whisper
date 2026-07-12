@@ -22,6 +22,7 @@ class MoonshineTranscriptionEngine(
 
     companion object {
         private const val MODEL_NAME = "moonshine-small-streaming"
+        private const val SAMPLE_RATE = 16000
         private const val ADAPTER_FILENAME = "adapter.ort"
         private const val CROSS_KV_FILENAME = "cross_kv.ort"
         private const val DECODER_KV_FILENAME = "decoder_kv.ort"
@@ -106,21 +107,28 @@ class MoonshineTranscriptionEngine(
 
             var latestTranscript: Transcript? = null
             var offset = 0
-            val chunkSizeSamples = 8000
+            var samplesSinceUpdate = 0
+            val chunkSizeSamples = 1600
+            val updateIntervalSamples = 8000
             while (offset < audioFloats.size) {
                 val end = minOf(offset + chunkSizeSamples, audioFloats.size)
                 val chunk = audioFloats.copyOfRange(offset, end)
-                JNI.moonshineAddAudioToStream(handle, streamHandle, chunk, chunk.size, 0)
-                latestTranscript = JNI.moonshineTranscribeStream(handle, streamHandle, 0)
+                JNI.moonshineAddAudioToStream(handle, streamHandle, chunk, chunk.size, SAMPLE_RATE)
+                samplesSinceUpdate += chunk.size
+                if (samplesSinceUpdate >= updateIntervalSamples) {
+                    latestTranscript = JNI.moonshineTranscribeStream(handle, streamHandle, 0)
+                    samplesSinceUpdate = 0
+                }
                 offset = end
             }
 
             JNI.moonshineStopStream(handle, streamHandle)
-            JNI.moonshineTranscribeStream(handle, streamHandle, 1) ?: latestTranscript
+            JNI.moonshineTranscribeStream(handle, streamHandle, JNI.MOONSHINE_FLAG_FORCE_UPDATE) ?: latestTranscript
         } finally {
             JNI.moonshineFreeStream(handle, streamHandle)
         }
     }
+
     override fun release() {
         val handle = transcriberHandle
         if (handle >= 0) {

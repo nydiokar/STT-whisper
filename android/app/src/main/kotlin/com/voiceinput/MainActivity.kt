@@ -39,6 +39,7 @@ class MainActivity : AppCompatActivity() {
         private const val TAG = "MainActivity"
         private const val EXTRA_RUN_MOONSHINE_JFK = "com.voiceinput.extra.RUN_MOONSHINE_JFK"
         private const val EXTRA_RUN_MOONSHINE_RECORDER = "com.voiceinput.extra.RUN_MOONSHINE_RECORDER"
+        private const val EXTRA_RUN_LAST_RECORDER_REPLAY = "com.voiceinput.extra.RUN_LAST_RECORDER_REPLAY"
         private const val EXTRA_TRANSCRIPTION_ENGINE = "com.voiceinput.extra.TRANSCRIPTION_ENGINE"
         private const val ENGINE_MOONSHINE = "moonshine"
     }
@@ -121,6 +122,7 @@ class MainActivity : AppCompatActivity() {
         loadNotes()
         maybeLaunchMoonshineRecorderDiagnostic()
         maybeRunMoonshineJfkDiagnostic()
+        maybeRunLastRecorderReplayDiagnostic()
     }
 
     private fun maybeLaunchMoonshineRecorderDiagnostic() {
@@ -150,6 +152,24 @@ class MainActivity : AppCompatActivity() {
                 android.util.Log.e(TAG, "Moonshine JFK diagnostic failed: ${result.error}")
                 Toast.makeText(this@MainActivity, "Moonshine JFK failed: ${result.error}", Toast.LENGTH_LONG).show()
             }
+        }
+    }
+    private fun maybeRunLastRecorderReplayDiagnostic() {
+        if (!intent.getBooleanExtra(EXTRA_RUN_LAST_RECORDER_REPLAY, false)) {
+            return
+        }
+
+        intent.removeExtra(EXTRA_RUN_LAST_RECORDER_REPLAY)
+        lifecycleScope.launch {
+            val results = BareWhisperBenchmark(this@MainActivity).benchmarkBothWithLastRecorderAudio()
+            results.forEach { result ->
+                if (result.success) {
+                    android.util.Log.i(TAG, "Recorder replay ${result.modelName} success: ${result.transcriptionTimeMs}ms, text='${result.transcribedText}'")
+                } else {
+                    android.util.Log.e(TAG, "Recorder replay ${result.modelName} failed: ${result.error}")
+                }
+            }
+            Toast.makeText(this@MainActivity, "Recorder replay done; check logs", Toast.LENGTH_LONG).show()
         }
     }
     override fun onResume() {

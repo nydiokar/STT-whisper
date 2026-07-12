@@ -570,6 +570,7 @@ class RecorderActivity : AppCompatActivity() {
 
                 // Transcribe the audio
                 if (recordedAudio.isNotEmpty()) {
+                    saveDiagnosticRecording(recordedAudio)
                     val pipeline = voicePipeline
                     if (pipeline == null) {
                         runOnUiThread {
@@ -623,6 +624,17 @@ class RecorderActivity : AppCompatActivity() {
         }
     }
 
+    private fun saveDiagnosticRecording(audioData: ByteArray) {
+        try {
+            val diagnosticsDir = java.io.File(filesDir, "voice_input_data/diagnostics")
+            diagnosticsDir.mkdirs()
+            val outputFile = java.io.File(diagnosticsDir, "last_recorder_audio.pcm")
+            outputFile.writeBytes(audioData)
+            Log.i(TAG, "Saved diagnostic recorder PCM: ${outputFile.absolutePath} (${audioData.size} bytes)")
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to save diagnostic recorder PCM", e)
+        }
+    }
     private fun saveRecording() {
         if (currentTranscription.isEmpty()) {
             Toast.makeText(this, "No transcription to save", Toast.LENGTH_SHORT).show()
