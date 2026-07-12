@@ -2,9 +2,11 @@ package com.voiceinput
 
 import android.content.Context
 import android.util.Log
+import com.voiceinput.core.MoonshineTranscriptionEngine
 import com.voiceinput.core.WhisperEngine
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.io.File
 import java.io.InputStream
 import kotlin.math.sin
 
@@ -141,6 +143,108 @@ class BareWhisperBenchmark(private val context: Context) {
                 error = e.message
             )
         }
+    }
+
+    /**
+     * Run definitive benchmark with Moonshine Small Streaming and pre-recorded JFK audio.
+     */
+    suspend fun benchmarkMoonshineWithJFKAudio(
+        modelDir: File = File(context.filesDir, "voice_input_data/models/moonshine-small-streaming")
+    ): BenchmarkResult = withContext(Dispatchers.IO) {
+        Log.i(TAG, "========================================")
+        Log.i(TAG, "BARE MOONSHINE BENCHMARK - JFK Audio")
+        Log.i(TAG, "   Model: Moonshine Small Streaming")
+        Log.i(TAG, "========================================")
+
+        val moonshineEngine = MoonshineTranscriptionEngine(modelDir = modelDir)
+
+        try {
+            Log.i(TAG, "Initializing Moonshine Small Streaming model from ${modelDir.absolutePath}...")
+            val modelLoaded = moonshineEngine.initialize()
+            if (!modelLoaded) {
+                return@withContext BenchmarkResult(
+                    modelName = "moonshine-small-streaming",
+                    audioLengthSec = 0f,
+                    threadCount = 0,
+                    transcriptionTimeMs = 0,
+                    realTimeFactor = 0f,
+                    transcribedText = "",
+                    success = false,
+                    error = "Failed to initialize model from ${modelDir.absolutePath}"
+                )
+            }
+
+            val audioData = loadJFKAudio()
+            if (audioData == null) {
+                return@withContext BenchmarkResult(
+                    modelName = "moonshine-small-streaming",
+                    audioLengthSec = 0f,
+                    threadCount = 0,
+                    transcriptionTimeMs = 0,
+                    realTimeFactor = 0f,
+                    transcribedText = "",
+                    success = false,
+                    error = "JFK audio not found in assets"
+                )
+            }
+
+            val audioLengthSec = audioData.size / (SAMPLE_RATE * 2).toFloat()
+            val threadCount = Runtime.getRuntime().availableProcessors()
+
+            Log.i(TAG, "Starting Moonshine transcription...")
+            val startTime = System.currentTimeMillis()
+
+            val result = moonshineEngine.transcribe(audioData)
+
+            val elapsedMs = System.currentTimeMillis() - startTime
+            val realTimeFactor = elapsedMs / (audioLengthSec * 1000)
+
+            Log.i(TAG, "========================================")
+            Log.i(TAG, "MOONSHINE BENCHMARK RESULTS:")
+            Log.i(TAG, "Audio Length:      ${audioLengthSec}s")
+            Log.i(TAG, "Processing Time:   ${elapsedMs}ms (${elapsedMs / 1000.0}s)")
+            Log.i(TAG, "Real-Time Factor:  ${String.format("%.2f", realTimeFactor)}x")
+            Log.i(TAG, "Transcription:     \"${result.text}\"")
+            Log.i(TAG, "========================================")
+
+            moonshineEngine.release()
+
+            return@withContext BenchmarkResult(
+                modelName = "moonshine-small-streaming",
+                audioLengthSec = audioLengthSec,
+                threadCount = threadCount,
+                transcriptionTimeMs = elapsedMs,
+                realTimeFactor = realTimeFactor,
+                transcribedText = result.text,
+                success = true
+            )
+
+        } catch (e: Exception) {
+            Log.e(TAG, "Moonshine benchmark failed", e)
+            moonshineEngine.release()
+            return@withContext BenchmarkResult(
+                modelName = "moonshine-small-streaming",
+                audioLengthSec = 0f,
+                threadCount = 0,
+                transcriptionTimeMs = 0,
+                realTimeFactor = 0f,
+                transcribedText = "",
+                success = false,
+                error = e.message
+            )
+        }
+    }
+
+    /**
+     * Run Whisper and Moonshine on the same JFK asset for side-by-side comparison.
+     */
+    suspend fun benchmarkBothWithJFKAudio(
+        moonshineModelDir: File = File(context.filesDir, "voice_input_data/models/moonshine-small-streaming")
+    ): List<BenchmarkResult> = withContext(Dispatchers.IO) {
+        listOf(
+            benchmarkWithJFKAudio(),
+            benchmarkMoonshineWithJFKAudio(moonshineModelDir)
+        )
     }
 
     /**

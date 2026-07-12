@@ -221,7 +221,9 @@ Verified findings from local execution on 2026-07-11:
 - The AAR packages `jni/arm64-v8a/libonnxruntime.so` alongside `libmoonshine.so` and `libmoonshine-jni.so`, so ONNX native library packaging must still be checked if a compatible artifact or approved minSdk path is used.
 - The Java API exposes `Transcriber.transcribeWithoutStreaming(float[], ...)`, `Transcriber.addAudio(float[], ...)`, and stream handles, so app-owned PCM remains a viable integration path; `MicTranscriber` is optional and owns microphone capture.
 - `JNI.MOONSHINE_MODEL_ARCH_SMALL_STREAMING` is constant value `4`.
-- Phase 2 started on 2026-07-12 with `MoonshineTranscriptionEngine`, a batch-compatible adapter over Moonshine JNI. It loads from `filesDir/voice_input_data/models/moonshine-small-streaming`, requiring `encoder_model.ort`, `decoder_model_merged.ort`, and `tokenizer.bin`.
+- Phase 2 started on 2026-07-12 with `MoonshineTranscriptionEngine`, a batch-compatible adapter over Moonshine JNI. It loads from `filesDir/voice_input_data/models/moonshine-small-streaming`.
+- The chosen model is English Moonshine Small Streaming, downloaded with `python -m moonshine_voice.download --language en --model-arch 4 --stt`. The streaming model layout is `adapter.ort`, `cross_kv.ort`, `decoder_kv.ort`, `encoder.ort`, `frontend.ort`, `streaming_config.json`, `tokenizer.bin`, and optional `decoder_kv_with_attention.ort`.
+- Local host validation on 2026-07-12: Moonshine Python wrapper transcribed `android/app/src/main/assets/jfk.wav` as "And so my fellow Americans... Ask not. What your country can do for you. Ask what you can do for your country."
 - `RecorderActivity` is the only consumer wired to try Moonshine. If the Moonshine model directory is absent or initialization fails, it logs the condition and falls back to Whisper. The IME remains Whisper-only.
 
 Exit criteria:

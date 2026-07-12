@@ -12,8 +12,8 @@ import java.io.File
 /**
  * Batch-compatible Moonshine adapter for local proof work.
  *
- * The model directory must contain Moonshine's Android model files:
- * encoder_model.ort, decoder_model_merged.ort, and tokenizer.bin.
+ * The model directory must contain Moonshine Small Streaming files downloaded by
+ * moonshine_voice.download for --language en --model-arch 4.
  */
 class MoonshineTranscriptionEngine(
     private val modelDir: File,
@@ -22,8 +22,12 @@ class MoonshineTranscriptionEngine(
 
     companion object {
         private const val MODEL_NAME = "moonshine-small-streaming"
-        private const val ENCODER_FILENAME = "encoder_model.ort"
-        private const val DECODER_FILENAME = "decoder_model_merged.ort"
+        private const val ADAPTER_FILENAME = "adapter.ort"
+        private const val CROSS_KV_FILENAME = "cross_kv.ort"
+        private const val DECODER_KV_FILENAME = "decoder_kv.ort"
+        private const val ENCODER_FILENAME = "encoder.ort"
+        private const val FRONTEND_FILENAME = "frontend.ort"
+        private const val STREAMING_CONFIG_FILENAME = "streaming_config.json"
         private const val TOKENIZER_FILENAME = "tokenizer.bin"
     }
 
@@ -107,8 +111,12 @@ class MoonshineTranscriptionEngine(
 
     private fun requiredModelFiles(): List<File> {
         return listOf(
+            File(modelDir, ADAPTER_FILENAME),
+            File(modelDir, CROSS_KV_FILENAME),
+            File(modelDir, DECODER_KV_FILENAME),
             File(modelDir, ENCODER_FILENAME),
-            File(modelDir, DECODER_FILENAME),
+            File(modelDir, FRONTEND_FILENAME),
+            File(modelDir, STREAMING_CONFIG_FILENAME),
             File(modelDir, TOKENIZER_FILENAME)
         )
     }
