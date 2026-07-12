@@ -9,7 +9,11 @@ import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewGroup
 import android.view.animation.AnimationUtils
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.updatePadding
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -110,6 +114,9 @@ class VoiceKeyboardView(
                 LayoutParams.MATCH_PARENT
             )
         }
+        // Keep the bottom controls (TAP/HOLD/Space/settings) clear of the system
+        // navigation bar; without this the row sits under the home/back buttons.
+        applyNavigationBarInset(mainKeyboardLayout, baseBottomPaddingPx = dpToPx(16))
 
         // Status/Preview area at top
         previewText = TextView(context).apply {
@@ -678,6 +685,21 @@ class VoiceKeyboardView(
             dp.toFloat(),
             context.resources.displayMetrics
         ).toInt()
+    }
+
+    /**
+     * Pad [view]'s bottom by the system navigation-bar inset so the keyboard's
+     * bottom controls aren't drawn under the home/back/recents buttons. Keeps the
+     * existing [baseBottomPaddingPx] and re-applies whenever insets change
+     * (e.g. gesture vs 3-button nav, rotation).
+     */
+    private fun applyNavigationBarInset(view: ViewGroup, baseBottomPaddingPx: Int) {
+        ViewCompat.setOnApplyWindowInsetsListener(view) { v, insets ->
+            val navBottom = insets.getInsets(WindowInsetsCompat.Type.navigationBars()).bottom
+            v.updatePadding(bottom = baseBottomPaddingPx + navBottom)
+            insets
+        }
+        ViewCompat.requestApplyInsets(view)
     }
 
     /**
