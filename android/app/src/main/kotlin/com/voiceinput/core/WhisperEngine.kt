@@ -353,7 +353,8 @@ class WhisperEngine(
                 language = "en",
                 segments = emptyList(),
                 confidence = 1.0f,
-                processingTimeMs = totalDuration
+                processingTimeMs = totalDuration,
+                audioDurationMs = (audioDurationSec * 1000).toLong()
             )
 
         } catch (e: Exception) {
@@ -580,7 +581,9 @@ data class TranscriptionResult(
     val language: String,
     val segments: List<TranscriptionSegment> = emptyList(),
     val confidence: Float = 1.0f,
-    val processingTimeMs: Long = 0
+    val processingTimeMs: Long = 0,
+    /** Duration of the input audio segment in milliseconds (for real-time-factor metrics). */
+    val audioDurationMs: Long = 0
 )
 
 /**

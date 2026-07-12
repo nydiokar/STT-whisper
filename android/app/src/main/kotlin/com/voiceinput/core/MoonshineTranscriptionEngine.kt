@@ -1,7 +1,9 @@
 package com.voiceinput.core
 
 import ai.moonshine.voice.JNI
+import ai.moonshine.voice.Transcriber
 import ai.moonshine.voice.Transcript
+import ai.moonshine.voice.TranscriptLine
 import com.voiceinput.onnx.TensorUtils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
@@ -11,6 +13,13 @@ import java.io.File
 
 /**
  * Batch-compatible Moonshine adapter for local proof work.
+ *
+ * Drives the official [Transcriber] wrapper's non-streaming call for a complete
+ * PCM segment. This mirrors the reference moonshine_voice Python binding, which
+ * transcribes the same Small Streaming model files via
+ * transcribe_without_streaming and reads text from transcript.lines (the
+ * transcript's own text() is null). The streaming start/addAudio/stop lifecycle
+ * is VAD-gated and emitted no lines for whole-file segments on device.
  *
  * The model directory must contain Moonshine Small Streaming files downloaded by
  * moonshine_voice.download for --language en --model-arch 4.
@@ -23,6 +32,7 @@ class MoonshineTranscriptionEngine(
     companion object {
         private const val MODEL_NAME = "moonshine-small-streaming"
         private const val SAMPLE_RATE = 16000
+
         private const val ADAPTER_FILENAME = "adapter.ort"
         private const val CROSS_KV_FILENAME = "cross_kv.ort"
         private const val DECODER_KV_FILENAME = "decoder_kv.ort"
@@ -35,11 +45,11 @@ class MoonshineTranscriptionEngine(
     override val engineId: String = MODEL_NAME
 
     private val mutex = Mutex()
-    private var transcriberHandle: Int = -1
+    private var transcriber: Transcriber? = null
 
     override suspend fun initialize(): Boolean = withContext(Dispatchers.IO) {
         mutex.withLock {
-            if (transcriberHandle >= 0) {
+            if (transcriber != null) {
                 return@withLock true
             }
 
@@ -50,16 +60,12 @@ class MoonshineTranscriptionEngine(
 
             try {
                 JNI.ensureLibraryLoaded()
-                val handle = JNI.moonshineLoadTranscriberFromFiles(
+                val instance = Transcriber()
+                instance.loadFromFiles(
                     modelDir.absolutePath,
-                    JNI.MOONSHINE_MODEL_ARCH_SMALL_STREAMING,
-                    emptyArray<Any>()
+                    JNI.MOONSHINE_MODEL_ARCH_SMALL_STREAMING
                 )
-                if (handle < 0) {
-                    return@withLock false
-                }
-
-                transcriberHandle = handle
+                transcriber = instance
                 true
             } catch (e: UnsatisfiedLinkError) {
                 false
@@ -71,18 +77,24 @@ class MoonshineTranscriptionEngine(
 
     override suspend fun transcribe(audioData: ByteArray): TranscriptionResult = withContext(Dispatchers.IO) {
         mutex.withLock {
-            check(transcriberHandle >= 0) { "Moonshine engine not initialized. Call initialize() first." }
+            val instance = transcriber
+            check(instance != null) { "Moonshine engine not initialized. Call initialize() first." }
 
             val startTimeMs = System.currentTimeMillis()
             val audioFloats = TensorUtils.convertPcmToFloatArray(audioData)
-            val transcript = transcribeStreaming(audioFloats)
+            // arg2 is sample rate, arg3 (via the 2-arg overload) is transcribeFlags = 0.
+            val transcript: Transcript? =
+                instance.transcribeWithoutStreaming(audioFloats, SAMPLE_RATE)
+            val lines = transcript?.lines.orEmpty()
 
             TranscriptionResult(
-                text = transcript?.text().orEmpty().trim(),
+                text = lines.joinToString(" ") { it.text.orEmpty().trim() }.trim(),
                 language = language,
-                segments = transcript.toSegments(),
+                segments = lines.toSegments(),
                 confidence = 1.0f,
-                processingTimeMs = System.currentTimeMillis() - startTimeMs
+                processingTimeMs = System.currentTimeMillis() - startTimeMs,
+                // 16kHz mono PCM16: 2 bytes/sample, 16 samples/ms => bytes / 32.
+                audioDurationMs = (audioData.size / (SAMPLE_RATE * 2 / 1000)).toLong()
             )
         }
     }
@@ -92,49 +104,13 @@ class MoonshineTranscriptionEngine(
             name = MODEL_NAME,
             path = modelDir.absolutePath,
             language = language,
-            isInitialized = transcriberHandle >= 0,
+            isInitialized = transcriber != null,
             type = "Moonshine Voice"
         )
     }
 
-    private fun transcribeStreaming(audioFloats: FloatArray): Transcript? {
-        val handle = transcriberHandle
-        val streamHandle = JNI.moonshineCreateStream(handle, 0)
-        check(streamHandle >= 0) { "Failed to create Moonshine stream" }
-
-        return try {
-            JNI.moonshineStartStream(handle, streamHandle)
-
-            var latestTranscript: Transcript? = null
-            var offset = 0
-            var samplesSinceUpdate = 0
-            val chunkSizeSamples = 1600
-            val updateIntervalSamples = 8000
-            while (offset < audioFloats.size) {
-                val end = minOf(offset + chunkSizeSamples, audioFloats.size)
-                val chunk = audioFloats.copyOfRange(offset, end)
-                JNI.moonshineAddAudioToStream(handle, streamHandle, chunk, chunk.size, SAMPLE_RATE)
-                samplesSinceUpdate += chunk.size
-                if (samplesSinceUpdate >= updateIntervalSamples) {
-                    latestTranscript = JNI.moonshineTranscribeStream(handle, streamHandle, 0)
-                    samplesSinceUpdate = 0
-                }
-                offset = end
-            }
-
-            JNI.moonshineStopStream(handle, streamHandle)
-            JNI.moonshineTranscribeStream(handle, streamHandle, JNI.MOONSHINE_FLAG_FORCE_UPDATE) ?: latestTranscript
-        } finally {
-            JNI.moonshineFreeStream(handle, streamHandle)
-        }
-    }
-
     override fun release() {
-        val handle = transcriberHandle
-        if (handle >= 0) {
-            JNI.moonshineFreeTranscriber(handle)
-            transcriberHandle = -1
-        }
+        transcriber = null
     }
 
     private fun requiredModelFiles(): List<File> {
@@ -150,9 +126,8 @@ class MoonshineTranscriptionEngine(
     }
 }
 
-private fun Transcript?.toSegments(): List<TranscriptionSegment> {
-    val lines = this?.lines ?: return emptyList()
-    return lines.map { line ->
+private fun List<TranscriptLine>.toSegments(): List<TranscriptionSegment> {
+    return map { line ->
         TranscriptionSegment(
             text = line.text.orEmpty(),
             startTime = line.startTime,

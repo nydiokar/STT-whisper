@@ -13,10 +13,9 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import com.voiceinput.core.AudioRecorder
-import com.voiceinput.core.MoonshineTranscriptionEngine
 import com.voiceinput.core.TranscriptionEngine
+import com.voiceinput.core.TranscriptionEngineFactory
 import com.voiceinput.core.VoiceInputPipeline
-import com.voiceinput.core.WhisperEngine
 import com.voiceinput.config.ConfigRepository
 import com.voiceinput.data.Note
 import com.voiceinput.data.NotesRepository
@@ -517,34 +516,23 @@ class RecorderActivity : AppCompatActivity() {
         configRepository: ConfigRepository,
         language: String
     ): TranscriptionEngine? {
+        // An explicit intent extra (used by diagnostics) overrides the saved
+        // preference; otherwise honor the user's engine choice.
         val requestedEngine = intent?.getStringExtra(EXTRA_TRANSCRIPTION_ENGINE)
-        val moonshineRequested = requestedEngine == ENGINE_MOONSHINE
-        val moonshineModelDir = java.io.File(configRepository.getModelsDir(), "moonshine-small-streaming")
-        if (moonshineRequested && moonshineModelDir.isDirectory) {
-            val moonshineEngine = MoonshineTranscriptionEngine(
-                modelDir = moonshineModelDir,
-                language = language
-            )
-            if (moonshineEngine.initialize()) {
-                Log.i(TAG, "Using Moonshine engine from ${moonshineModelDir.absolutePath}")
-                return moonshineEngine
+        val requestedType = when (requestedEngine) {
+            ENGINE_MOONSHINE -> com.voiceinput.config.TranscriptionEngineType.MOONSHINE
+            null -> com.voiceinput.config.PreferencesManager(this@RecorderActivity).transcriptionEngine
+            else -> {
+                Log.w(TAG, "Unknown transcription engine request: $requestedEngine; using saved preference")
+                com.voiceinput.config.PreferencesManager(this@RecorderActivity).transcriptionEngine
             }
-            moonshineEngine.release()
-            Log.w(TAG, "Requested Moonshine model directory exists but failed to initialize; falling back to Whisper")
         }
 
-        if (requestedEngine != null && !moonshineRequested) {
-            Log.w(TAG, "Unknown transcription engine request: $requestedEngine; using Whisper")
-        }
-
-        val whisperEngine = WhisperEngine(this@RecorderActivity, language = language)
-        return if (whisperEngine.initialize()) {
-            Log.i(TAG, "Using Whisper engine")
-            whisperEngine
-        } else {
-            whisperEngine.release()
-            null
-        }
+        return TranscriptionEngineFactory.create(
+            context = this@RecorderActivity,
+            requested = requestedType,
+            language = language
+        )?.engine
     }
 
     private fun stopRecording() {

@@ -81,6 +81,28 @@ class PreferencesManager(context: Context) {
         }
 
     /**
+     * Which speech-to-text engine the IME and service use.
+     * Default: WHISPER (unchanged behavior for existing users).
+     *
+     * MOONSHINE requires the Small Streaming model files to be present in
+     * internal storage; if they are missing the engine falls back to Whisper
+     * at initialization time.
+     */
+    var transcriptionEngine: TranscriptionEngineType
+        get() {
+            val name = prefs.getString(KEY_TRANSCRIPTION_ENGINE, TranscriptionEngineType.WHISPER.name)
+                ?: TranscriptionEngineType.WHISPER.name
+            return try {
+                TranscriptionEngineType.valueOf(name)
+            } catch (e: IllegalArgumentException) {
+                TranscriptionEngineType.WHISPER
+            }
+        }
+        set(value) {
+            prefs.edit().putString(KEY_TRANSCRIPTION_ENGINE, value.name).apply()
+        }
+
+    /**
      * Reset all preferences to defaults
      */
     fun reset() {
@@ -94,7 +116,16 @@ class PreferencesManager(context: Context) {
         private const val KEY_HAPTIC_ENABLED = "haptic_enabled"
         private const val KEY_VISUALIZER_SENSITIVITY = "visualizer_sensitivity"
         private const val KEY_SMART_FORMATTING = "smart_formatting"
+        private const val KEY_TRANSCRIPTION_ENGINE = "transcription_engine"
     }
+}
+
+/**
+ * Speech-to-text engine choice exposed to the user.
+ */
+enum class TranscriptionEngineType {
+    WHISPER,
+    MOONSHINE
 }
 
 /**
