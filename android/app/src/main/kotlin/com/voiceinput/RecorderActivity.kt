@@ -13,6 +13,8 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import com.voiceinput.core.AudioRecorder
+import com.voiceinput.core.MoonshineTranscriptionEngine
+import com.voiceinput.core.TranscriptionEngine
 import com.voiceinput.core.VoiceInputPipeline
 import com.voiceinput.core.WhisperEngine
 import com.voiceinput.config.ConfigRepository
@@ -35,7 +37,7 @@ class RecorderActivity : AppCompatActivity() {
 
     private lateinit var repository: NotesRepository
     private var audioRecorder: AudioRecorder? = null
-    private var whisperEngine: WhisperEngine? = null
+    private var transcriptionEngine: TranscriptionEngine? = null
     private var voicePipeline: VoiceInputPipeline? = null
 
     private lateinit var statusText: TextView
@@ -88,22 +90,26 @@ class RecorderActivity : AppCompatActivity() {
         scope.launch {
             try {
                 Log.i(TAG, "Initializing components...")
+                val configRepository = ConfigRepository(this@RecorderActivity)
+                val config = configRepository.load()
                 audioRecorder = AudioRecorder()
-                whisperEngine = WhisperEngine(this@RecorderActivity)
-                val initSuccess = whisperEngine?.initialize() ?: false
+                val engine = initializeRecorderTranscriptionEngine(
+                    configRepository = configRepository,
+                    language = config.transcription.language
+                )
+                transcriptionEngine = engine
 
-                if (initSuccess) {
-                    val config = ConfigRepository(this@RecorderActivity).load()
+                if (engine != null) {
                     voicePipeline = VoiceInputPipeline(
                         context = this@RecorderActivity,
                         audioRecorder = audioRecorder!!,
-                        transcriptionEngine = whisperEngine!!,
+                        transcriptionEngine = engine,
                         config = config,
                         onResult = null
                     )
-                    Log.i(TAG, "Components initialized successfully")
+                    Log.i(TAG, "Components initialized successfully with ${engine.engineId}")
                 } else {
-                    Log.e(TAG, "Failed to initialize Whisper engine")
+                    Log.e(TAG, "Failed to initialize transcription engine")
                     runOnUiThread {
                         Toast.makeText(this@RecorderActivity, "Failed to initialize speech recognition", Toast.LENGTH_LONG).show()
                     }
@@ -452,7 +458,7 @@ class RecorderActivity : AppCompatActivity() {
     }
 
     private fun startRecording() {
-        if (audioRecorder == null || whisperEngine == null) {
+        if (audioRecorder == null || transcriptionEngine == null || voicePipeline == null) {
             Toast.makeText(this, "Speech recognition not ready", Toast.LENGTH_SHORT).show()
             return
         }
@@ -502,6 +508,34 @@ class RecorderActivity : AppCompatActivity() {
                 Log.e(TAG, "Recording error", e)
                 resetAfterRecordingFailure("Recording interrupted")
             }
+        }
+    }
+
+    private suspend fun initializeRecorderTranscriptionEngine(
+        configRepository: ConfigRepository,
+        language: String
+    ): TranscriptionEngine? {
+        val moonshineModelDir = java.io.File(configRepository.getModelsDir(), "moonshine-small-streaming")
+        if (moonshineModelDir.isDirectory) {
+            val moonshineEngine = MoonshineTranscriptionEngine(
+                modelDir = moonshineModelDir,
+                language = language
+            )
+            if (moonshineEngine.initialize()) {
+                Log.i(TAG, "Using Moonshine engine from ${moonshineModelDir.absolutePath}")
+                return moonshineEngine
+            }
+            moonshineEngine.release()
+            Log.w(TAG, "Moonshine model directory exists but failed to initialize; falling back to Whisper")
+        }
+
+        val whisperEngine = WhisperEngine(this@RecorderActivity, language = language)
+        return if (whisperEngine.initialize()) {
+            Log.i(TAG, "Using Whisper engine")
+            whisperEngine
+        } else {
+            whisperEngine.release()
+            null
         }
     }
 
@@ -682,7 +716,7 @@ class RecorderActivity : AppCompatActivity() {
         }
         voicePipeline = null
         audioRecorder = null
-        whisperEngine = null
+        transcriptionEngine = null
         timerJob?.cancel()
         scope.cancel()
     }

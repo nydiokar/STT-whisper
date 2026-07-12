@@ -1,0 +1,127 @@
+package com.voiceinput.core
+
+import ai.moonshine.voice.JNI
+import ai.moonshine.voice.Transcript
+import com.voiceinput.onnx.TensorUtils
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import java.io.File
+
+/**
+ * Batch-compatible Moonshine adapter for local proof work.
+ *
+ * The model directory must contain Moonshine's Android model files:
+ * encoder_model.ort, decoder_model_merged.ort, and tokenizer.bin.
+ */
+class MoonshineTranscriptionEngine(
+    private val modelDir: File,
+    private val language: String = "en"
+) : TranscriptionEngine {
+
+    companion object {
+        private const val MODEL_NAME = "moonshine-small-streaming"
+        private const val ENCODER_FILENAME = "encoder_model.ort"
+        private const val DECODER_FILENAME = "decoder_model_merged.ort"
+        private const val TOKENIZER_FILENAME = "tokenizer.bin"
+    }
+
+    override val engineId: String = MODEL_NAME
+
+    private val mutex = Mutex()
+    private var transcriberHandle: Int = -1
+
+    override suspend fun initialize(): Boolean = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            if (transcriberHandle >= 0) {
+                return@withLock true
+            }
+
+            val missingFiles = requiredModelFiles().filterNot { it.isFile }
+            if (missingFiles.isNotEmpty()) {
+                return@withLock false
+            }
+
+            try {
+                JNI.ensureLibraryLoaded()
+                val handle = JNI.moonshineLoadTranscriberFromFiles(
+                    modelDir.absolutePath,
+                    JNI.MOONSHINE_MODEL_ARCH_SMALL_STREAMING,
+                    emptyArray<Any>()
+                )
+                if (handle < 0) {
+                    return@withLock false
+                }
+
+                transcriberHandle = handle
+                true
+            } catch (e: UnsatisfiedLinkError) {
+                false
+            } catch (e: RuntimeException) {
+                false
+            }
+        }
+    }
+
+    override suspend fun transcribe(audioData: ByteArray): TranscriptionResult = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            check(transcriberHandle >= 0) { "Moonshine engine not initialized. Call initialize() first." }
+
+            val startTimeMs = System.currentTimeMillis()
+            val audioFloats = TensorUtils.convertPcmToFloatArray(audioData)
+            val transcript = JNI.moonshineTranscribeWithoutStreaming(
+                transcriberHandle,
+                audioFloats,
+                audioFloats.size,
+                0
+            )
+
+            TranscriptionResult(
+                text = transcript?.text().orEmpty().trim(),
+                language = language,
+                segments = transcript.toSegments(),
+                confidence = 1.0f,
+                processingTimeMs = System.currentTimeMillis() - startTimeMs
+            )
+        }
+    }
+
+    override fun getModelInfo(): ModelInfo {
+        return ModelInfo(
+            name = MODEL_NAME,
+            path = modelDir.absolutePath,
+            language = language,
+            isInitialized = transcriberHandle >= 0,
+            type = "Moonshine Voice"
+        )
+    }
+
+    override fun release() {
+        val handle = transcriberHandle
+        if (handle >= 0) {
+            JNI.moonshineFreeTranscriber(handle)
+            transcriberHandle = -1
+        }
+    }
+
+    private fun requiredModelFiles(): List<File> {
+        return listOf(
+            File(modelDir, ENCODER_FILENAME),
+            File(modelDir, DECODER_FILENAME),
+            File(modelDir, TOKENIZER_FILENAME)
+        )
+    }
+}
+
+private fun Transcript?.toSegments(): List<TranscriptionSegment> {
+    val lines = this?.lines ?: return emptyList()
+    return lines.map { line ->
+        TranscriptionSegment(
+            text = line.text.orEmpty(),
+            startTime = line.startTime,
+            endTime = line.startTime + line.duration,
+            confidence = 1.0f
+        )
+    }
+}
