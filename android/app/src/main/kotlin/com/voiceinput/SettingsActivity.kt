@@ -83,7 +83,7 @@ class SettingsActivity : AppCompatActivity() {
             val selectedEngine = prefs.transcriptionEngine
             val moonshineAvailable = File(
                 ConfigRepository(this@SettingsActivity).getModelsDir(),
-                "moonshine-small-streaming"
+                "moonshine-medium-streaming"
             ).isDirectory
             addView(createCard(
                 "🧠 Engine: ${engineDisplayName(selectedEngine)}",

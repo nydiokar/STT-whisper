@@ -149,7 +149,7 @@ class BareWhisperBenchmark(private val context: Context) {
      * Run definitive benchmark with Moonshine Small Streaming and pre-recorded JFK audio.
      */
     suspend fun benchmarkMoonshineWithJFKAudio(
-        modelDir: File = File(context.filesDir, "voice_input_data/models/moonshine-small-streaming")
+        modelDir: File = File(context.filesDir, "voice_input_data/models/moonshine-medium-streaming")
     ): BenchmarkResult = withContext(Dispatchers.IO) {
         Log.i(TAG, "========================================")
         Log.i(TAG, "BARE MOONSHINE BENCHMARK - JFK Audio")
@@ -163,7 +163,7 @@ class BareWhisperBenchmark(private val context: Context) {
             val modelLoaded = moonshineEngine.initialize()
             if (!modelLoaded) {
                 return@withContext BenchmarkResult(
-                    modelName = "moonshine-small-streaming",
+                    modelName = "moonshine-medium-streaming",
                     audioLengthSec = 0f,
                     threadCount = 0,
                     transcriptionTimeMs = 0,
@@ -177,7 +177,7 @@ class BareWhisperBenchmark(private val context: Context) {
             val audioData = loadJFKAudio()
             if (audioData == null) {
                 return@withContext BenchmarkResult(
-                    modelName = "moonshine-small-streaming",
+                    modelName = "moonshine-medium-streaming",
                     audioLengthSec = 0f,
                     threadCount = 0,
                     transcriptionTimeMs = 0,
@@ -211,7 +211,7 @@ class BareWhisperBenchmark(private val context: Context) {
 
             val transcribedText = result.text.trim()
             return@withContext BenchmarkResult(
-                modelName = "moonshine-small-streaming",
+                modelName = "moonshine-medium-streaming",
                 audioLengthSec = audioLengthSec,
                 threadCount = threadCount,
                 transcriptionTimeMs = elapsedMs,
@@ -225,7 +225,7 @@ class BareWhisperBenchmark(private val context: Context) {
             Log.e(TAG, "Moonshine benchmark failed", e)
             moonshineEngine.release()
             return@withContext BenchmarkResult(
-                modelName = "moonshine-small-streaming",
+                modelName = "moonshine-medium-streaming",
                 audioLengthSec = 0f,
                 threadCount = 0,
                 transcriptionTimeMs = 0,
@@ -241,7 +241,7 @@ class BareWhisperBenchmark(private val context: Context) {
      * Run Whisper and Moonshine on the same JFK asset for side-by-side comparison.
      */
     suspend fun benchmarkBothWithJFKAudio(
-        moonshineModelDir: File = File(context.filesDir, "voice_input_data/models/moonshine-small-streaming")
+        moonshineModelDir: File = File(context.filesDir, "voice_input_data/models/moonshine-medium-streaming")
     ): List<BenchmarkResult> = withContext(Dispatchers.IO) {
         listOf(
             benchmarkWithJFKAudio(),
@@ -253,7 +253,7 @@ class BareWhisperBenchmark(private val context: Context) {
      * Run Whisper and Moonshine on the exact last RecorderActivity PCM capture.
      */
     suspend fun benchmarkBothWithLastRecorderAudio(
-        moonshineModelDir: File = File(context.filesDir, "voice_input_data/models/moonshine-small-streaming")
+        moonshineModelDir: File = File(context.filesDir, "voice_input_data/models/moonshine-medium-streaming")
     ): List<BenchmarkResult> = withContext(Dispatchers.IO) {
         val audioFile = File(context.filesDir, "voice_input_data/diagnostics/last_recorder_audio.pcm")
         if (!audioFile.isFile) {

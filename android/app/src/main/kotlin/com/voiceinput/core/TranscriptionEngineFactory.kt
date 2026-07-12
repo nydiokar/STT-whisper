@@ -16,7 +16,7 @@ import java.io.File
 object TranscriptionEngineFactory {
 
     private const val TAG = "EngineFactory"
-    private const val MOONSHINE_MODEL_DIR = "moonshine-small-streaming"
+    private const val MOONSHINE_MODEL_DIR = "moonshine-medium-streaming"
 
     data class Result(
         val engine: TranscriptionEngine,

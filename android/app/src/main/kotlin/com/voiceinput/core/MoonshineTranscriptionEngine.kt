@@ -37,7 +37,7 @@ class MoonshineTranscriptionEngine(
 
     companion object {
         private const val TAG = "MoonshineEngine"
-        private const val MODEL_NAME = "moonshine-small-streaming"
+        private const val MODEL_NAME = "moonshine-medium-streaming"
         private const val SAMPLE_RATE = 16000
 
         private const val ADAPTER_FILENAME = "adapter.ort"
@@ -77,7 +77,7 @@ class MoonshineTranscriptionEngine(
                 val instance = Transcriber()
                 instance.loadFromFiles(
                     modelDir.absolutePath,
-                    JNI.MOONSHINE_MODEL_ARCH_SMALL_STREAMING
+                    JNI.MOONSHINE_MODEL_ARCH_MEDIUM_STREAMING
                 )
                 transcriber = instance
                 true
