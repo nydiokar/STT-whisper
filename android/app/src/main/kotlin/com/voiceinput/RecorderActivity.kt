@@ -97,7 +97,7 @@ class RecorderActivity : AppCompatActivity() {
                     voicePipeline = VoiceInputPipeline(
                         context = this@RecorderActivity,
                         audioRecorder = audioRecorder!!,
-                        whisperEngine = whisperEngine!!,
+                        transcriptionEngine = whisperEngine!!,
                         config = config,
                         onResult = null
                     )

@@ -108,7 +108,7 @@ class VoiceInputService : Service() {
                     voicePipeline = VoiceInputPipeline(
                         context = this@VoiceInputService,
                         audioRecorder = audioRecorder!!,
-                        whisperEngine = whisperEngine!!,
+                        transcriptionEngine = whisperEngine!!,
                         config = currentConfig!!,
                         onResult = { result ->
                             handleTranscriptionResult(result)

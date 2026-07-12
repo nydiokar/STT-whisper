@@ -29,7 +29,7 @@ import java.nio.FloatBuffer
 class WhisperEngine(
     private val context: Context,
     private val language: String = "en"
-) {
+) : TranscriptionEngine {
 
     companion object {
         private const val TAG = "WhisperEngine"
@@ -58,13 +58,15 @@ class WhisperEngine(
     private var decoderSession: OrtSession? = null
     private var detokenizerSession: OrtSession? = null
 
+    override val engineId: String = "whisper-small-onnx"
+
     private var initialized = false
 
     /**
      * Initialize ONNX Runtime with APU/NNAPI acceleration
      * Compatible interface with old WhisperEngine
      */
-    suspend fun initialize(): Boolean = withContext(Dispatchers.IO) {
+    override suspend fun initialize(): Boolean = withContext(Dispatchers.IO) {
         return@withContext initializeFromAssets("")
     }
 
@@ -112,7 +114,7 @@ class WhisperEngine(
     /**
      * Get model info - API compatible
      */
-    fun getModelInfo(): ModelInfo {
+    override fun getModelInfo(): ModelInfo {
         return ModelInfo(
             name = "whisper-small-onnx",
             path = "assets/models/",
@@ -225,7 +227,7 @@ class WhisperEngine(
      * @param audioData PCM audio samples (16kHz, mono, 16-bit little-endian)
      * @return TranscriptionResult with text and performance metrics
      */
-    suspend fun transcribe(audioData: ByteArray): TranscriptionResult = withContext(Dispatchers.IO) {
+    override suspend fun transcribe(audioData: ByteArray): TranscriptionResult = withContext(Dispatchers.IO) {
         require(initialized) { "Engine not initialized. Call initialize() first." }
 
         val startTime = System.currentTimeMillis()
@@ -543,7 +545,7 @@ class WhisperEngine(
     /**
      * Release all resources
      */
-    fun release() {
+    override fun release() {
         try {
             Log.i(TAG, "Releasing ONNX Whisper Engine...")
 

@@ -24,7 +24,7 @@ import java.util.concurrent.atomic.AtomicLong
  */
 class AudioProcessor(
     private val context: Context,
-    private val whisperEngine: WhisperEngine,
+    private val transcriptionEngine: TranscriptionEngine,
     private val textProcessor: TextProcessor,
     private var config: AppConfig,
     private val onResult: (TranscriptionResult) -> Unit
@@ -417,7 +417,7 @@ class AudioProcessor(
 
         try {
             // Transcribe the audio (matching desktop transcription call)
-            val result = whisperEngine.transcribe(audioData)
+            val result = transcriptionEngine.transcribe(audioData)
 
             // Check if the result contains meaningful text
             val text = result.text.trim()

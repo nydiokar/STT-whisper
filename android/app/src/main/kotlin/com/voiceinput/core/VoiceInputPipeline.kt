@@ -19,7 +19,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 class VoiceInputPipeline(
     private val context: Context,
     private val audioRecorder: AudioRecorder,
-    private val whisperEngine: WhisperEngine,
+    private val transcriptionEngine: TranscriptionEngine,
     private val config: AppConfig,
     private val onResult: ((TranscriptionResult) -> Unit)? = null,
     private val onAudioChunk: ((ByteArray) -> Unit)? = null
@@ -57,7 +57,7 @@ class VoiceInputPipeline(
         // Initialize AudioProcessor with VAD (Phase 3 integration)
         audioProcessor = AudioProcessor(
             context = context,
-            whisperEngine = whisperEngine,
+            transcriptionEngine = transcriptionEngine,
             textProcessor = textProcessor,
             config = config,
             onResult = { result ->
@@ -377,14 +377,7 @@ class VoiceInputPipeline(
         val memoryStatus = memoryManager.getMemoryStatus()
         val avgProcessingTime = if (transcriptionCount > 0) totalProcessingTime / transcriptionCount else 0L
 
-        // Create model info for ONNX engine
-        val modelInfo = ModelInfo(
-            name = "whisper-small-onnx",
-            path = "assets/models/",
-            language = "en",
-            isInitialized = true,
-            type = "ONNX Runtime (APU accelerated)"
-        )
+        val modelInfo = transcriptionEngine.getModelInfo()
 
         return PipelineStatus(
             isRunning = isRunning.get(),
@@ -422,7 +415,7 @@ class VoiceInputPipeline(
         audioProcessor.close() // Clean up VAD resources
         scope.cancel()
         audioRecorder.release()
-        whisperEngine.release()
+        transcriptionEngine.release()
 
         // Final cleanup and memory management
         memoryManager.release()

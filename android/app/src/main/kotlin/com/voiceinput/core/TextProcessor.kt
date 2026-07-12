@@ -336,7 +336,7 @@ class TextProcessor(
 
         val previousChar = accumulated.trimEnd().lastOrNull() ?: return newText
         if (previousChar in ".!?") {
-            return newText
+            return newText.replaceFirstChar { it.uppercase() }
         }
 
         val firstWord = newText.takeWhile { !it.isWhitespace() }

@@ -213,9 +213,16 @@ Tasks:
 - Confirm whether Moonshine can consume existing PCM chunks or requires its own microphone transcriber.
 - Confirm exact model directory layout and architecture constant.
 
+Verified findings from local execution on 2026-07-11:
+
+- `ai.moonshine:moonshine-voice:0.0.62` resolves, but declares `minSdkVersion="35"`; this app is `minSdk = 26`, so the debug manifest merge fails before APK packaging.
+- The AAR packages `jni/arm64-v8a/libonnxruntime.so` alongside `libmoonshine.so` and `libmoonshine-jni.so`, so ONNX native library packaging must still be checked if a compatible artifact or approved minSdk path is used.
+- The Java API exposes `Transcriber.transcribeWithoutStreaming(float[], ...)`, `Transcriber.addAudio(float[], ...)`, and stream handles, so app-owned PCM remains a viable integration path; `MicTranscriber` is optional and owns microphone capture.
+- `JNI.MOONSHINE_MODEL_ARCH_SMALL_STREAMING` is constant value `4`.
+
 Exit criteria:
 
-- App builds with Moonshine dependency.
+- App builds with a Moonshine dependency that is compatible with the app minSdk, or an explicit product decision approves raising minSdk / overriding the library manifest.
 - ONNX/native library conflicts are known.
 - The integration mode is chosen based on actual API, not assumptions.
 

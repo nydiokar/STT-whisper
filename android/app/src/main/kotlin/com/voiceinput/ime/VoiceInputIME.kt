@@ -210,7 +210,7 @@ class VoiceInputIME : InputMethodService(), LifecycleOwner {
                 voicePipeline = VoiceInputPipeline(
                     context = this@VoiceInputIME,
                     audioRecorder = audioRecorder!!,
-                    whisperEngine = whisperEngine!!,
+                    transcriptionEngine = whisperEngine!!,
                     config = config,
                     onResult = null,
                     onAudioChunk = { chunk -> keyboardView?.updateAudioLevel(chunk) }
