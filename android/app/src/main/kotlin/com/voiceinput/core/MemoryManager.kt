@@ -37,11 +37,10 @@ class MemoryManager(
 
     // Memory tracking
     private val lastLogTime = AtomicLong(0)
-    private var memoryPressureLevel = ComponentCallbacks2.TRIM_MEMORY_COMPLETE
+    // Last level from onTrimMemory; 0 = no trim request received yet
+    private var memoryPressureLevel = 0
 
-    // Callbacks for memory pressure response
-    private var onMemoryWarning: (() -> Unit)? = null
-    private var onMemoryCritical: (() -> Unit)? = null
+    // Callback for memory pressure response
     private var onLowMemory: (() -> Unit)? = null
 
     init {
@@ -51,21 +50,7 @@ class MemoryManager(
     }
 
     /**
-     * Set callback for memory warning (suggest cleanup)
-     */
-    fun setMemoryWarningCallback(callback: () -> Unit) {
-        onMemoryWarning = callback
-    }
-
-    /**
-     * Set callback for memory critical (force cleanup)
-     */
-    fun setMemoryCriticalCallback(callback: () -> Unit) {
-        onMemoryCritical = callback
-    }
-
-    /**
-     * Set callback for low memory (emergency cleanup)
+     * Set callback for background memory pressure (emergency cleanup)
      */
     fun setLowMemoryCallback(callback: () -> Unit) {
         onLowMemory = callback
@@ -172,40 +157,22 @@ class MemoryManager(
         // No action needed for configuration changes
     }
 
-    override fun onLowMemory() {
-        Log.w(TAG, "🚨 System LOW MEMORY callback received")
-        memoryPressureLevel = ComponentCallbacks2.TRIM_MEMORY_COMPLETE
-        onLowMemory?.invoke()
-        requestGarbageCollection("System low memory")
-    }
+    @Deprecated("Never called since API level 34; pressure arrives via onTrimMemory")
+    override fun onLowMemory() = Unit
 
+    // Since API level 34 the system only delivers TRIM_MEMORY_UI_HIDDEN and
+    // TRIM_MEMORY_BACKGROUND; the RUNNING_*/MODERATE/COMPLETE levels are never sent.
     override fun onTrimMemory(level: Int) {
         memoryPressureLevel = level
 
-        when (level) {
-            ComponentCallbacks2.TRIM_MEMORY_RUNNING_MODERATE -> {
-                Log.i(TAG, "🟡 Memory pressure: MODERATE")
-                onMemoryWarning?.invoke()
-            }
-            ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW -> {
-                Log.w(TAG, "🟠 Memory pressure: LOW")
-                onMemoryWarning?.invoke()
-                requestGarbageCollection("Memory running low")
-            }
-            ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL -> {
-                Log.e(TAG, "🔴 Memory pressure: CRITICAL")
-                onMemoryCritical?.invoke()
-                requestGarbageCollection("Memory running critical")
-            }
-            ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN -> {
-                Log.d(TAG, "UI hidden - memory trim requested")
-            }
-            ComponentCallbacks2.TRIM_MEMORY_BACKGROUND,
-            ComponentCallbacks2.TRIM_MEMORY_MODERATE,
-            ComponentCallbacks2.TRIM_MEMORY_COMPLETE -> {
+        when {
+            level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND -> {
                 Log.w(TAG, "🚨 Background memory pressure: level $level")
                 onLowMemory?.invoke()
                 requestGarbageCollection("Background memory pressure")
+            }
+            level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN -> {
+                Log.d(TAG, "UI hidden - memory trim requested")
             }
         }
     }

@@ -11,8 +11,8 @@ android {
         applicationId = "com.voiceinput"
         minSdk = 35  // Android 15+ required by Moonshine Voice
         targetSdk = 36
-        versionCode = 2
-        versionName = "1.1.0-stitching"
+        versionCode = 3
+        versionName = "1.2.0"
 
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64")
@@ -23,6 +23,9 @@ android {
 
     buildTypes {
         release {
+            // Sideloaded app: the installed build is signed with the local debug key,
+            // so releases must use it too or Android refuses the in-place update.
+            signingConfig = signingConfigs.getByName("debug")
             isMinifyEnabled = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),

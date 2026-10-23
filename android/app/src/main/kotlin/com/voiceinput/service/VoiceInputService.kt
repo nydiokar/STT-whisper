@@ -141,23 +141,6 @@ class VoiceInputService : Service() {
      */
     private fun setupMemoryManagement() {
         memoryManager = MemoryManager(this).apply {
-            setMemoryWarningCallback {
-                Log.w(TAG, "Service memory warning - optimizing")
-                if (!isTranscribing) {
-                    // Suggest cleanup when idle
-                    requestGarbageCollection("Service memory warning")
-                }
-            }
-
-            setMemoryCriticalCallback {
-                Log.e(TAG, "Service memory critical - emergency measures")
-                if (isTranscribing) {
-                    // Could implement emergency pause
-                    Log.w(TAG, "Critical memory during transcription - monitoring")
-                }
-                requestGarbageCollection("Service critical memory")
-            }
-
             setLowMemoryCallback {
                 Log.e(TAG, "Service low memory - emergency response")
                 // Emergency cleanup

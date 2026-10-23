@@ -71,28 +71,6 @@ class VoiceInputPipeline(
      * Set up coordinated memory management across all pipeline components
      */
     private fun setupMemoryManagement() {
-        memoryManager.setMemoryWarningCallback {
-            Log.w(TAG, "🟡 Pipeline memory warning - optimizing resources")
-            // Could implement intelligent resource management here
-            scope.launch {
-                if (!isRunning.get()) {
-                    // If pipeline not running, suggest cleanup
-                    Log.i(TAG, "Pipeline idle during memory warning - ready for cleanup")
-                }
-            }
-        }
-
-        memoryManager.setMemoryCriticalCallback {
-            Log.e(TAG, "🔴 Pipeline memory critical - emergency measures")
-            scope.launch {
-                if (isRunning.get()) {
-                    Log.w(TAG, "Critical memory during active pipeline - considering pause")
-                    // Could implement emergency pause/resume here
-                }
-                memoryManager.requestGarbageCollection("Pipeline critical memory")
-            }
-        }
-
         memoryManager.setLowMemoryCallback {
             Log.e(TAG, "🚨 System low memory - pipeline emergency response")
             scope.launch {
