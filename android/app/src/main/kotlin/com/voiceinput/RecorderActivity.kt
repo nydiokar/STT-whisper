@@ -80,6 +80,7 @@ class RecorderActivity : AppCompatActivity() {
         repository = NotesRepository(this)
 
         val container = createUI()
+        container.keepClearOfSystemBars()
         setContentView(container)
 
         // Check microphone permission

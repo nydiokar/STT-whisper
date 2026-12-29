@@ -108,6 +108,7 @@ class MainActivity : AppCompatActivity() {
         container.addView(searchBar)
         container.addView(fab)
 
+        container.keepClearOfSystemBars()
         setContentView(container)
 
         adapter = NotesAdapter(

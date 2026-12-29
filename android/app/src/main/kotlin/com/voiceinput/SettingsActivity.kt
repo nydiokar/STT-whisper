@@ -4,6 +4,7 @@ import android.content.Intent
 import android.os.Bundle
 import android.view.Gravity
 import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -252,8 +253,12 @@ class SettingsActivity : AppCompatActivity() {
             hint = "GitHub, Kubernetes, Nydiokar"
         }
         AlertDialog.Builder(this)
-            .setTitle("Personal words, separated by commas")
-            .setView(input)
+            .setTitle("Personal words")
+            .setMessage("Separate them with commas. About 30 are used; the rarest count most.")
+            .setView(FrameLayout(this).apply {
+                setPadding(dpToPx(20), 0, dpToPx(20), 0)
+                addView(input)
+            })
             .setNegativeButton("Cancel", null)
             .setPositiveButton("Save") { _, _ ->
                 prefs.personalWords = input.text.toString()
