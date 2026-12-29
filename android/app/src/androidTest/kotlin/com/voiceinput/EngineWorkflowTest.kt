@@ -140,7 +140,7 @@ class EngineWorkflowTest {
         val biased = dictate(engine, jfk)
         words = ""
         assertEquals(plain, dictate(engine, jfk))
-        assertTrue(biased, biased.contains("Amerikans"))
+        assertTrue(biased, biased.contains("fellow-Americans"))
         engine.release()
     }
 
