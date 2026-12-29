@@ -10,6 +10,7 @@
 
 - **[FRONTEND_SPECS_SIMPLIFIED.md](android/FRONTEND_SPECS_SIMPLIFIED.md)** - Simplified MainActivity plan (next phase)
 - **[TESTING_REPORT_2025_10_26.md](android/TESTING_REPORT_2025_10_26.md)** - Real-world testing findings & solutions
+- **[TINYASR.md](android/TINYASR.md)** - TinyASR engine: results against Whisper, setup, phone measurements
 
 ## 📂 Folder Structure
 
