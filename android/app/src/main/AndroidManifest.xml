@@ -3,7 +3,6 @@
 
     <!-- Core audio permissions -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
-    <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.VIBRATE" />
 
     <!-- IME and service permissions (Phase 5 preparation) -->

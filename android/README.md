@@ -1,6 +1,6 @@
 # Voice Input - Android
 
-A voice keyboard and voice notes app. Speech is turned into text on the phone.
+A voice keyboard and voice notes app. Speech is turned into text on the phone. The app has no internet permission, so it cannot send anything itself. Android's own backup, if you have it on, may copy app data to your Google account.
 
 ## Install
 
