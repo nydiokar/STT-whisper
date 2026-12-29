@@ -112,7 +112,9 @@ class TinyAsr:
         count: int = self.lib.tinyasr_lang_count(self.models)
         return [self.lib.tinyasr_lang(self.models, i).decode() for i in range(count)]
 
-    def transcribe_file(self, pcm: Floats, lang: str, beam: int = 0, context: str | None = None) -> Transcript:
+    def transcribe_file(
+        self, pcm: Floats, lang: str, beam: int = 0, context: str | None = None, context_score: float = 0.0
+    ) -> Transcript:
         err = C.create_string_buffer(512)
         handle = self.lib.tinyasr_file_new(self.models, lang.encode(), beam, err, len(err))
         if not handle:
@@ -126,7 +128,7 @@ class TinyAsr:
         t0: float = time.perf_counter()
         try:
             if context:
-                self.lib.tinyasr_file_set_context(handle, context.encode(), None, None, 0.0)
+                self.lib.tinyasr_file_set_context(handle, context.encode(), None, None, context_score)
             for i in range(0, len(pcm), SAMPLE_RATE):
                 part = np.ascontiguousarray(pcm[i : i + SAMPLE_RATE])
                 self.lib.tinyasr_file_push(handle, part.ctypes.data, len(part))

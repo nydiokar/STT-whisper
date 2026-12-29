@@ -12,6 +12,7 @@ import com.voiceinput.config.TranscriptionEngineType
 import com.voiceinput.core.EngineSelection
 import com.voiceinput.core.ModelInfo
 import com.voiceinput.core.StreamingTranscriptionEngine
+import com.voiceinput.core.TinyAsrEngine
 import com.voiceinput.core.TinyAsrModelStore
 import com.voiceinput.core.TinyAsrProvider
 import com.voiceinput.core.TranscriptionEngine
@@ -127,6 +128,36 @@ class EngineWorkflowTest {
         }
         dictate(slow, jfk)
         assertArrayEquals(jfk, received.toByteArray())
+    }
+
+    @Test
+    fun personalWordsChangeTheSpellingFromTheNextDictation() = runBlocking {
+        var words = ""
+        val engine = TinyAsrEngine(store, TinyAsrProvider.models.first(), "en") { words }
+        assertTrue(engine.initialize())
+        val plain = dictate(engine, jfk)
+        words = "Amerikans, Кирилица 😀"
+        val biased = dictate(engine, jfk)
+        words = ""
+        assertEquals(plain, dictate(engine, jfk))
+        assertTrue(biased, biased.contains("Amerikans"))
+        engine.release()
+    }
+
+    /** The unpatched library cuts the first word when audio comes in microphone-sized chunks. */
+    @Test
+    fun chunkSizeDoesNotChangeTheText() = runBlocking {
+        val engine = load(tinyAsr) as StreamingTranscriptionEngine
+        for (cutMs in listOf(300, 3400)) {
+            val pcm = ByteArray(3 * 32000) + jfk.copyOfRange(cutMs * 32, jfk.size)
+            val texts = listOf(1024, 2048, 32000, pcm.size).map { chunk ->
+                engine.startStream {}
+                for (at in pcm.indices step chunk) engine.feedAudio(pcm.copyOfRange(at, minOf(at + chunk, pcm.size)))
+                engine.stopStream()
+            }
+            assertEquals(texts.toString(), 1, texts.toSet().size)
+        }
+        engine.release()
     }
 
     @Test

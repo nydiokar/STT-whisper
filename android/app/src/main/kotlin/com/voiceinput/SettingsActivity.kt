@@ -3,7 +3,7 @@ package com.voiceinput
 import android.content.Intent
 import android.os.Bundle
 import android.view.Gravity
-import android.widget.Button
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -106,6 +106,12 @@ class SettingsActivity : AppCompatActivity() {
                         prefs.setEngineModel(provider.type, picked.id)
                         if (language !in picked.languages) repository.updateLanguage(config, picked.languages.first())
                     }
+                })
+            }
+
+            if (provider.usesPersonalWords) {
+                addView(createCard("✍️ Personal words", prefs.personalWords.ifEmpty { "Names and terms you often say, so they are spelled right." }) {
+                    editPersonalWords(prefs)
                 })
             }
 
@@ -239,6 +245,22 @@ class SettingsActivity : AppCompatActivity() {
 
     private fun languageName(code: String): String =
         Locale.forLanguageTag(code).getDisplayLanguage(Locale.ENGLISH).ifEmpty { code }
+
+    private fun editPersonalWords(prefs: PreferencesManager) {
+        val input = EditText(this).apply {
+            setText(prefs.personalWords)
+            hint = "GitHub, Kubernetes, Nydiokar"
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Personal words, separated by commas")
+            .setView(input)
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Save") { _, _ ->
+                prefs.personalWords = input.text.toString()
+                setContentView(createSettingsLayout())
+            }
+            .show()
+    }
 
     private fun choose(title: String, options: List<String>, selected: Int, onChosen: (Int) -> Unit) {
         AlertDialog.Builder(this)

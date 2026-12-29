@@ -28,7 +28,8 @@ import java.util.concurrent.Executors
 class TinyAsrEngine(
     private val store: TinyAsrModelStore,
     private val model: EngineModel,
-    private val language: String
+    private val language: String,
+    private val personalWords: () -> String = { "" }
 ) : StreamingTranscriptionEngine {
 
     private companion object {
@@ -79,12 +80,20 @@ class TinyAsrEngine(
         return 0L
     }
 
+    /** Personal words are read each time, so a change in Settings applies to the next dictation. */
+    private fun open(): Long {
+        val file = TinyAsrNative.open(models, language, DEFAULT_BEAM)
+        val words = personalWords()
+        if (words.isNotBlank()) TinyAsrNative.setWords(file, words.toByteArray())
+        return file
+    }
+
     override suspend fun startStream(onLineCompleted: (String) -> Unit) = withContext(worker) {
         check(models != 0L) { "TinyASR engine not initialized. Call initialize() first." }
         closeSession()
         lines.clear()
         onLine = onLineCompleted
-        session = TinyAsrNative.open(models, language, DEFAULT_BEAM)
+        session = open()
     }
 
     override suspend fun feedAudio(audioData: ByteArray) = withContext(worker) {
@@ -120,7 +129,7 @@ class TinyAsrEngine(
     override suspend fun transcribe(audioData: ByteArray): TranscriptionResult = withContext(worker) {
         check(models != 0L) { "TinyASR engine not initialized. Call initialize() first." }
         val startedAt = System.currentTimeMillis()
-        val file = TinyAsrNative.open(models, language, DEFAULT_BEAM)
+        val file = open()
         val text = mutableListOf<String>()
         try {
             fun drain() {

@@ -92,6 +92,18 @@ JNIEXPORT jlong JNICALL FN(open)(JNIEnv *env, jobject self, jlong models, jstrin
     return (jlong)(intptr_t)f;
 }
 
+/* Words to prefer where the audio allows them, as plain UTF-8 text; at the library's own strength. */
+JNIEXPORT void JNICALL FN(setWords)(JNIEnv *env, jobject self, jlong file, jbyteArray utf8) {
+    (void)self;
+    jsize n = (*env)->GetArrayLength(env, utf8);
+    char *words = malloc((size_t)n + 1);
+    if (words == NULL) return;
+    (*env)->GetByteArrayRegion(env, utf8, 0, n, (jbyte *)words);
+    words[n] = '\0';
+    tinyasr_file_set_context((tinyasr_file *)(intptr_t)file, words, NULL, NULL, 0.0f);
+    free(words);
+}
+
 JNIEXPORT void JNICALL FN(push)(JNIEnv *env, jobject self, jlong file, jbyteArray pcm16) {
     (void)self;
     jsize bytes = (*env)->GetArrayLength(env, pcm16);

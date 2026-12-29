@@ -2,6 +2,7 @@ package com.voiceinput.core
 
 import android.content.Context
 import com.voiceinput.config.ConfigRepository
+import com.voiceinput.config.PreferencesManager
 import com.voiceinput.config.TranscriptionEngineType
 import java.io.File
 
@@ -18,6 +19,9 @@ interface EngineProvider {
     val type: TranscriptionEngineType
     val displayName: String
     val models: List<EngineModel>
+
+    /** Whether the engine listens for [com.voiceinput.config.PreferencesManager.personalWords]. */
+    val usesPersonalWords: Boolean get() = false
 
     fun isInstalled(context: Context, model: EngineModel): Boolean
     fun create(context: Context, model: EngineModel, language: String): TranscriptionEngine
@@ -61,6 +65,7 @@ object MoonshineProvider : EngineProvider {
 object TinyAsrProvider : EngineProvider {
     override val type = TranscriptionEngineType.TINYASR
     override val displayName = "TinyASR"
+    override val usesPersonalWords = true
     override val models = listOf(
         EngineModel("en-ru-uk.tzf", "English, Russian, Ukrainian", listOf("en", "ru", "uk")),
         EngineModel(
@@ -76,5 +81,7 @@ object TinyAsrProvider : EngineProvider {
     }
 
     override fun create(context: Context, model: EngineModel, language: String): TranscriptionEngine =
-        TinyAsrEngine(TinyAsrModelStore(context), model, language)
+        PreferencesManager(context).let { prefs ->
+            TinyAsrEngine(TinyAsrModelStore(context), model, language) { prefs.personalWords }
+        }
 }

@@ -47,8 +47,16 @@ if (-not (Test-Path "$src\.git")) {
     Invoke-Checked 'git' @('-C', $src, 'remote', 'add', 'origin', 'https://github.com/dkaraush/tinyasr.git')
     Invoke-Checked 'git' @('-C', $src, 'sparse-checkout', 'set', 'include', 'src')
 }
+Invoke-Checked 'git' @('-C', $src, 'config', 'core.autocrlf', 'false') # the patches below are LF
 Invoke-Checked 'git' @('-C', $src, 'fetch', '-q', '--depth', '1', '--filter=blob:none', 'origin', $Revision)
 Invoke-Checked 'git' @('-C', $src, 'checkout', '-q', '--detach', $Revision)
+Invoke-Checked 'git' @('-C', $src, 'rm', '-q', '-r', '--cached', 'src')           # write the sources afresh, unpatched
+Invoke-Checked 'git' @('-C', $src, 'reset', '-q', $Revision, '--', 'src')
+Invoke-Checked 'git' @('-C', $src, 'checkout', '-q', $Revision, '--', 'src')
+foreach ($patch in Get-ChildItem $PSScriptRoot -Filter *.patch) {
+    Invoke-Checked 'git' @('-C', $src, 'apply', $patch.FullName)
+    Write-Host "patch   $($patch.Name)"
+}
 
 $env:CARGO_TARGET_DIR = Join-Path $Work 'target'
 # The 32-bit ARM kernels are NEON assembly; the Rust target leaves NEON off, every Android 15 device has it.

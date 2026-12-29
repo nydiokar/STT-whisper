@@ -119,6 +119,13 @@ class PreferencesManager(context: Context) {
             prefs.edit().putBoolean(KEY_KEEP_RECORDINGS, value).apply()
         }
 
+    /** Names and terms the user dictates, separated by commas, for engines that can be told what to expect. */
+    var personalWords: String
+        get() = prefs.getString(KEY_PERSONAL_WORDS, "").orEmpty()
+        set(value) {
+            prefs.edit().putString(KEY_PERSONAL_WORDS, value.trim()).apply()
+        }
+
     /**
      * Reset all preferences to defaults
      */
@@ -135,6 +142,7 @@ class PreferencesManager(context: Context) {
         private const val KEY_SMART_FORMATTING = "smart_formatting"
         private const val KEY_TRANSCRIPTION_ENGINE = "transcription_engine"
         private const val KEY_ENGINE_MODEL_PREFIX = "engine_model_"
+        private const val KEY_PERSONAL_WORDS = "personal_words"
         private const val KEY_KEEP_RECORDINGS = "keep_recordings"
     }
 }

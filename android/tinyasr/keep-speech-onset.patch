@@ -1,0 +1,17 @@
+diff --git a/src/file.rs b/src/file.rs
+index d761668..255b9db 100644
+--- a/src/file.rs
++++ b/src/file.rs
+@@ -272,8 +272,10 @@ impl Transcription<'_> {
+         loop {
+             let Some(first) = self.speech_from(self.open0) else {
+                 if !self.audio_eof && self.ctx == 0 {
+-                    // Discard pure silence behind `open0` so long silent stretches don't grow the buffer.
+-                    self.open0 = n;
++                    // Discard pure silence behind `open0` so long silent stretches don't grow the buffer. Its last second
++                    // stays: the VAD turns on a little after a word starts, and fed in small chunks (a microphone's)
++                    // the beginning of the first word is here, still counted as silence.
++                    self.open0 = self.open0.max(n.saturating_sub(tail_pad));
+                     self.eou_tried_to = 0;
+                     self.drain_old();
+                 }

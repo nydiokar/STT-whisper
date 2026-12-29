@@ -16,6 +16,7 @@ internal object TinyAsrNative {
     external fun free(models: Long)
 
     external fun open(models: Long, language: String, beam: Int): Long
+    external fun setWords(file: Long, utf8: ByteArray)
     external fun push(file: Long, pcm16: ByteArray)
     external fun finish(file: Long)
 
