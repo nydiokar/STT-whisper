@@ -11,7 +11,7 @@ that deletes the notes. Export them first from the main screen (share icon, Spre
 ## Engines
 
 **TinyASR is the default and the one to use** for English, Russian, Ukrainian, Bulgarian and the South Slavic languages:
-on a Galaxy A34 the text arrives in 0.3 s (English) or 1 s (Bulgarian) against 5 to 7 s with Whisper. Choose Whisper in
+on a mid-range Samsung phone the text arrives in 0.3 s (English) or 1 s (Bulgarian) against 5 to 7 s with Whisper. Choose Whisper in
 Settings for other languages. Numbers and method: [TINYASR.md](../docs/android/TINYASR.md).
 
 ## Build

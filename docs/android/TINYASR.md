@@ -2,11 +2,12 @@
 
 TinyASR is the default speech engine; Whisper and Moonshine stay selectable. Settings has Engine, Language, Model,
 Personal words (TinyASR only) and Keep recordings; a change applies the next time the keyboard opens. All processing is
-on the device. Measured 2026-12-29 on PC and emulator, 2026-12-29/30 on a Galaxy A34.
+on the device. Measured 2026-12-29 on PC and emulator, 2026-12-29/30 on a mid-range Samsung phone.
+The raw outputs are in [docs/evals](../evals/README.md).
 
 ## Recommendation
 
-**Use TinyASR.** On the A34 the text arrives 7 to 17 times sooner than with Whisper, for a tenth of the CPU or less and
+**Use TinyASR.** On the phone the text arrives 7 to 17 times sooner than with Whisper, for a tenth of the CPU or less and
 under half the memory. Bulgarian is far more accurate, short English about the same. With a personal word list it is
 also the better one on technical English.
 
@@ -15,7 +16,7 @@ language choose Whisper under Engine. A language TinyASR cannot take falls back 
 
 Do not expect either engine to handle English phrases inside a Bulgarian sentence: both drop them.
 
-## On the phone: Galaxy A34 (SM-A346B)
+## On the phone: mid-range Samsung
 
 The release candidate's pipeline, 60 clips (30 English, 30 Bulgarian) played at speaking speed, one engine per run.
 
@@ -83,7 +84,7 @@ Whisper loses whole sentences after pauses inside its 30 s window: 31 % of the w
 | TinyASR live API | 1 | 0.13 | 0.299 | 0.299 | - | 102 |
 | TinyASR live API | 4 | 0.13 | 0.221 | 0.529 | - | 115 |
 
-**In the app on an x86-64 emulator** (4 cores, network off). These are not A34 numbers.
+**In the app on an x86-64 emulator** (4 cores, network off). These are not phone numbers.
 
 | | Whisper | TinyASR |
 |---|---|---|
@@ -130,7 +131,7 @@ costs accuracy, 5 ruins it (English 25.4).
 | Silence, long pauses, 5.5-minute recording, rapid start/stop, consecutive sessions, switching, cancel, release during inference, leaks, damaged model, invalid language, offline | `EngineWorkflowTest` |
 | Three evaluations | above |
 | Moonshine after the shared changes | **not verified**: its model files are not on this PC and it runs on arm64 only |
-| Battery drain and a long heat soak on the A34 | **not measured**, below |
+| Battery drain and a long heat soak on the phone | **not measured**, below |
 | Your own recordings | **none exist**, below |
 | TinyASR's language detector, paragraph model and low-CPU mode | not evaluated; the app does not use them |
 
@@ -156,7 +157,7 @@ To collect new audio turn on Keep recordings, dictate as usual, then:
 Each dictation is a WAV and a JSON with engine, model, raw and final text. The archive stops at 1 GB. To score them, correct the text by ear
 and list the clips in a `manifest.jsonl` as `build_corpus.py` does.
 
-## Measuring on the A34
+## Measuring on a phone
 
 **Never run Gradle's `connectedAndroidTest` on the phone: it uninstalls the app, and your notes with it.** Do not uninstall. Export
 the notes first. From the repository, with USB debugging on, after `gradlew :app:assembleDebug :app:assembleDebugAndroidTest`:
