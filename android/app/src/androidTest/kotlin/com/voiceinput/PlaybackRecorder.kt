@@ -9,7 +9,7 @@ import java.io.ByteArrayOutputStream
 
 /** A microphone that plays [pcm], for driving the live path with known audio. */
 class PlaybackRecorder(
-    private val pcm: ByteArray,
+    var pcm: ByteArray,
     private val chunkBytes: Int = 2048,
     private val realtime: Boolean = false
 ) : AudioRecorder() {

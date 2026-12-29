@@ -65,10 +65,12 @@ class CorpusEvaluationTest {
                 assertEquals(type, result.active)
                 memory["loadMs_$language"] = SystemClock.elapsedRealtime() - loading
                 memory["loaded_$language"] = pssMb()
+                // As in the app: one pipeline per loaded engine, many dictations.
+                val recorder = PlaybackRecorder(ByteArray(0), realtime = realtime)
+                val pipeline = VoiceInputPipeline(context, recorder, result.engine, AppConfig())
                 for (item in group) {
                     val pcm = File(dir, item["path"].asString).readBytes()
-                    val recorder = PlaybackRecorder(pcm, realtime = realtime)
-                    val pipeline = VoiceInputPipeline(context, recorder, result.engine, AppConfig())
+                    recorder.pcm = pcm
                     val startedAt = SystemClock.elapsedRealtime()
                     val cpuAt = Process.getElapsedCpuTime()
                     pipeline.startListening()
@@ -87,7 +89,7 @@ class CorpusEvaluationTest {
                     out.flush()
                 }
                 memory["after_$language"] = pssMb()
-                result.engine.release()
+                pipeline.release()
             }
         }
         memory["peakRssMb"] = File("/proc/self/status").readLines().first { it.startsWith("VmHWM") }.filter(Char::isDigit).toLong() / 1024
