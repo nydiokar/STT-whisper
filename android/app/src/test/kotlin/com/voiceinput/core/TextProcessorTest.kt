@@ -200,4 +200,58 @@ class TextProcessorTest {
         val result = textProcessor.appendText(accumulated, newText)
         assertEquals("Hello world.", result)
     }
+
+    // --- Real speech must survive the rules ---
+
+    private fun final(raw: String) = textProcessor.processFinal(textProcessor.appendText("", raw))
+
+    @Test
+    fun `filterHallucinations keeps sentences that only begin like a hallucination`() {
+        listOf(
+            "Thank you for sending the report yesterday.",
+            "Welcome to the team, we are happy to have you.",
+            "Check out the new restaurant near the station.",
+            "See you tomorrow morning.",
+            "I will call you back later, thanks.",
+            "In this video the speaker explains the plan.",
+            "The method (gradient descent) converges."
+        ).forEach { assertEquals(it, textProcessor.filterHallucinations(it)) }
+    }
+
+    @Test
+    fun `filterHallucinations removes what Whisper writes over noise`() {
+        listOf("(soft music)", "[ Silence ]", "[waves crashing]", "(water running)", "[BLANK_AUDIO]", "Thank you.")
+            .forEach { assertEquals("", textProcessor.filterHallucinations(it)) }
+        assertEquals("It works.", textProcessor.filterHallucinations("It works. [BLANK_AUDIO]"))
+        assertEquals("Send it today.", textProcessor.filterHallucinations("Send it today. Thank you."))
+        assertEquals("That is all", textProcessor.filterHallucinations("That is all. Thanks for watching."))
+    }
+
+    @Test
+    fun `ordinary at and dot are words`() {
+        listOf("Let's meet at the office at 9.", "The dot on the map marks our hotel.", "The talk at example.com was short.")
+            .forEach { assertEquals(it, final(it)) }
+    }
+
+    @Test
+    fun `spoken addresses are written out`() {
+        assertEquals("Mail john@gmail.com today.", final("Mail john at gmail dot com today."))
+        assertEquals("Mail john@gmail.com.", final("Mail john at gmail.com."))
+        assertEquals("Mail john.smith@example.co.uk now", final("Mail john dot smith at example dot co dot uk now"))
+        assertEquals("Open google.com", final("Open google dot com"))
+    }
+
+    @Test
+    fun `names, domains and numbers keep their form`() {
+        listOf("Push it to GitHub and PostgreSQL.", "Node.js and TypeScript.", "Visit example.com for details.", "It grew by 3.5 percent.", "It took 2,000 tokens.")
+            .forEach { assertEquals(it, final(it)) }
+        assertEquals("One, two. Three", final("One,two.Three"))
+        assertEquals("През 1990 г. поради бурята, т.е. като сега.", final("през 1990 г. поради бурята, т.е. като сега."))
+    }
+
+    @Test
+    fun `a repetition is speech when chunks do not overlap`() {
+        assertEquals("No, no. No, no, wait.", textProcessor.appendText("No, no.", "No, no, wait.", mayOverlap = false))
+        assertEquals("No, no. Wait.", textProcessor.appendText("No, no.", "No, no, wait."))
+    }
 }

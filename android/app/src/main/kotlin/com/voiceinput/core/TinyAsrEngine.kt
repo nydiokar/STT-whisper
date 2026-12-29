@@ -183,7 +183,7 @@ internal object TinyAsrText {
         return words.fold(StringBuilder()) { out, word ->
             if (out.isNotEmpty() && !word.join) out.append(' ')
             out.append(word.text)
-        }.toString().trim()
+        }.toString().trim().removeSuffix("...") // the library's mark for "stopped mid-sentence"; nobody dictated it
     }
 }
 

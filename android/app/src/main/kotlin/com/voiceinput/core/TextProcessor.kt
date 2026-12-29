@@ -24,6 +24,8 @@ class TextProcessor(
         // Maximum overlap length to prevent excessive searching
         private const val MAX_OVERLAP = 80
 
+        private const val TOP_LEVEL_DOMAINS = "com|org|net|edu|gov|io|co|uk|de|fr|jp|cn|bg|eu"
+
         // Regular expression for matching timestamp patterns from whisper.cpp
         // Pattern: [00:00:00.000 --> 00:00:05.000]
         private val TIMESTAMP_PATTERN = Regex("""\[\d{2}:\d{2}:\d{2}\.\d{3}\s+-->\s+\d{2}:\d{2}:\d{2}\.\d{3}\]\s*""")
@@ -44,50 +46,25 @@ class TextProcessor(
         // "some wrong phrase" to "correct phrase"
     )
 
-    // Hallucination patterns - common Whisper artifacts
-    private val hallucinationPatterns = listOf(
-        // YouTube/Video patterns
-        "thanks for watching",
-        "thank you for watching",
-        "don't forget to subscribe",
-        "like and subscribe",
-        "see you in the next video",
-        "thanks for listening",
-        "thank you.",
-        "thank you",
-        "thanks for watching!",
-        "subscribe to",
-        "click the",
-        "check out",
-        "in this video",
-        "in today's video",
-        "thanks",
-        "goodbye",
-        "bye bye",
-        "see you",
-        "welcome",
-        "hello everyone",
-        "hi everyone",
+    // Sign-offs from the videos Whisper was trained on. Never dictated, so removed wherever a text starts or ends with one.
+    private val videoPhrases =
+        "thanks for watching|thank you for watching|don't forget to subscribe|like and subscribe|see you in the next video"
 
-        // Silence/blank audio patterns
-        "[blank_audio]",
-        "[blank audio]",
-        "[silence]",
+    // Whisper also writes these over silence, but people say them too: removed only as a sentence of their own.
+    private val silencePhrases =
+        "thanks for listening|thank you|thanks|goodbye|bye bye|see you|welcome|hello everyone|hi everyone|" +
+            "subscribe to|click the|check out|in this video|in today's video"
 
-        // Music/sound effect patterns
-        "(upbeat music)",
-        "(music)",
-        "(music playing)",
-        "(background music)",
-        "(applause)",
-        "(laughter)",
-        "(audience chattering)",
-        "(audience laughing)",
-        "(audience applauding)",
-        "[music]",
-        "[applause]",
-        "[laughter]"
-    )
+    private val videoStart = Regex("""^(?:$videoPhrases)\b[\s.!?,]*""", RegexOption.IGNORE_CASE)
+    private val videoEnd = Regex("""[\s.!?,]*\b(?:$videoPhrases)[\s.!?,]*$""", RegexOption.IGNORE_CASE)
+    private val onlySilencePhrase = Regex("""^(?:$silencePhrases)[\s.!?,]*$""", RegexOption.IGNORE_CASE)
+    private val silenceStart = Regex("""^(?:$silencePhrases)[.!?]+\s+""", RegexOption.IGNORE_CASE)
+    private val silenceEnd = Regex("""(?<=[.!?])\s+(?:$silencePhrases)[.!?]*$""", RegexOption.IGNORE_CASE)
+
+    // "[BLANK_AUDIO]", "[ Silence ]", "(soft music)": sounds Whisper describes. Real text can hold a round-bracketed
+    // aside, so those count only when there is nothing else.
+    private val soundNote = Regex("""\[[A-Za-z_ ]+\]""")
+    private val onlySoundNotes = Regex("""^(?:\([A-Za-z_ ]+\)[\s.]*)+$""")
 
     /**
      * Remove whisper.cpp timestamp markers from text.
@@ -114,97 +91,12 @@ class TextProcessor(
      * @return Filtered text
      */
     fun filterHallucinations(text: String): String {
-        if (text.isEmpty()) return ""
+        val speech = removeTimestamps(soundNote.replace(removeTimestamps(text), " "))
+        if (onlySoundNotes.matches(speech) || onlySilencePhrase.matches(speech)) return ""
 
-        // First remove any timestamp markers
-        var processedText = removeTimestamps(text)
-        if (processedText.isEmpty()) return ""
-
-        // Convert to lowercase for comparison
-        val textLower = processedText.lowercase().trim()
-
-        // Check for exact matches of common hallucinations
-        if (textLower in hallucinationPatterns) {
-            return "" // Exact match returns empty
-        }
-
-        // Check if the text starts or ends with any of these patterns
-        var modified = false
-
-        for (pattern in hallucinationPatterns) {
-            val patternLen = pattern.length
-
-            // Check startswith
-            if (textLower.startsWith(pattern)) {
-                // If it's an exact match (or only differs by surrounding spaces/punct), return empty
-                if (processedText.trim(' ', '.', '!', '?', ',').length == patternLen) {
-                    return ""
-                }
-                // If it starts with pattern + space/punct
-                if (processedText.length > patternLen && processedText[patternLen] in " .!?,") {
-                    processedText = processedText.substring(patternLen).trimStart(' ', '.', '!', '?', ',')
-                    modified = true
-                    if (processedText.isEmpty()) return ""
-                }
-            }
-
-            // Check endswith
-            if (textLower.endsWith(pattern)) {
-                // If it's an exact match (or only differs by surrounding spaces/punct), return empty
-                if (processedText.trim(' ', '.', '!', '?', ',').length == patternLen) {
-                    return ""
-                }
-                // If it ends with space/punct + pattern
-                if (processedText.length > patternLen && processedText[processedText.length - patternLen - 1] in " .!?,") {
-                    // Find where pattern starts
-                    val patternStartIndex = textLower.lastIndexOf(pattern)
-                    if (patternStartIndex > 0) {
-                        // Check character before pattern start
-                        if (processedText[patternStartIndex - 1] in " .!?,") {
-                            // Slice up to the character before the pattern starts
-                            processedText = processedText.substring(0, patternStartIndex)
-                            // Trim only the space/punct immediately before the pattern
-                            processedText = processedText.trimEnd(' ', '.', '!', '?', ',')
-                            modified = true
-                            if (processedText.isEmpty()) return ""
-                        }
-                    }
-                }
-            }
-        }
-
-        // Re-trim after potential modifications
-        if (modified) {
-            processedText = processedText.trim()
-        }
-
-        // Check long transcripts for hallucinations at start/end
-        val words = processedText.split(Regex("""\s+"""))
-        if (words.size > 50) {
-            // Look for hallucinations at start or end of long texts
-            val firstFew = words.take(3).joinToString(" ").lowercase()
-            val lastFew = words.takeLast(3).joinToString(" ").lowercase()
-
-            for (pattern in hallucinationPatterns) {
-                if (pattern in firstFew) {
-                    // Remove first sentence if it has hallucination
-                    val sentenceEndIndex = processedText.indexOfAny(charArrayOf('.', '!', '?'))
-                    if (sentenceEndIndex != -1) {
-                        processedText = processedText.substring(sentenceEndIndex + 1).trim()
-                    }
-                }
-
-                if (pattern in lastFew) {
-                    // Remove last sentence if it has hallucination
-                    val sentenceEndIndex = processedText.lastIndexOfAny(charArrayOf('.', '!', '?'))
-                    if (sentenceEndIndex > 0) {
-                        processedText = processedText.substring(0, sentenceEndIndex + 1).trim()
-                    }
-                }
-            }
-        }
-
-        return processedText
+        return listOf(videoStart, videoEnd, silenceStart, silenceEnd)
+            .fold(speech) { rest, pattern -> pattern.replace(rest, "") }
+            .trim()
     }
 
     /**
@@ -246,43 +138,8 @@ class TextProcessor(
         var formattedText = removeTimestamps(text)
         if (formattedText.isEmpty()) return ""
 
-        // Ensure proper spacing after punctuation
-        for (punct in listOf('.', '!', '?')) {
-            formattedText = formattedText.replace("$punct ", "$punct ")
-            formattedText = formattedText.replace("$punct", "$punct ")
-        }
-
-        // Remove double spaces
-        while ("  " in formattedText) {
-            formattedText = formattedText.replace("  ", " ")
-        }
-
-        // Capitalize sentences
-        val sentences = mutableListOf<String>()
-        var current = ""
-
-        for (char in formattedText) {
-            current += char
-            if (char in ".!?") {
-                sentences.add(current.trim())
-                current = ""
-            }
-        }
-
-        if (current.isNotEmpty()) {
-            sentences.add(current.trim())
-        }
-
-        // Capitalize first letter of each sentence
-        val capitalizedSentences = sentences.map { sentence ->
-            if (sentence.isNotEmpty()) {
-                sentence.first().uppercase() + sentence.substring(1)
-            } else {
-                sentence
-            }
-        }
-
-        return capitalizedSentences.joinToString(" ").trim()
+        formattedText = spaceSentences(formattedText)
+        return sentenceStart.replace(formattedText) { it.value.uppercase() }
     }
 
     /**
@@ -292,13 +149,15 @@ class TextProcessor(
      *
      * @param accumulated Existing accumulated text
      * @param newText New text to append
+     * @param mayOverlap Whether [newText] can repeat the end of [accumulated], as Whisper's overlapping windows do.
+     *   Without overlap a repetition was spoken.
      * @return Updated accumulated text
      */
-    fun appendText(accumulated: String, newText: String): String {
+    fun appendText(accumulated: String, newText: String, mayOverlap: Boolean = true): String {
         if (newText.isEmpty()) return accumulated
 
         // Normalize only boundary artifacts; avoid reformatting the whole chunk aggressively.
-        val formattedNewText = normalizeChunkBoundaryText(newText.trim())
+        val formattedNewText = spaceSentences(newText.trim())
 
         if (formattedNewText.isEmpty()) return accumulated
 
@@ -307,8 +166,8 @@ class TextProcessor(
             return formatTranscript(formattedNewText)
         }
 
-        val normalizedAccumulated = normalizeChunkBoundaryText(accumulated.trimEnd())
-        val overlapWords = findWordOverlap(normalizedAccumulated, formattedNewText)
+        val normalizedAccumulated = spaceSentences(accumulated.trimEnd())
+        val overlapWords = if (mayOverlap) findWordOverlap(normalizedAccumulated, formattedNewText) else 0
         val newChunkWithoutOverlap = dropLeadingWords(formattedNewText, overlapWords)
         if (newChunkWithoutOverlap.isEmpty()) {
             return normalizedAccumulated
@@ -317,7 +176,7 @@ class TextProcessor(
         var result = normalizedAccumulated.trimEnd()
         val appendPart = adaptChunkLeadingCase(result, newChunkWithoutOverlap)
         val separator = determineChunkSeparator(result, appendPart)
-        return normalizeChunkBoundaryText("$result$separator$appendPart")
+        return spaceSentences("$result$separator$appendPart")
     }
 
     private fun determineChunkSeparator(accumulated: String, newText: String): String {
@@ -395,15 +254,13 @@ class TextProcessor(
             .takeLast(MAX_OVERLAP)
     }
 
-    private fun normalizeChunkBoundaryText(text: String): String {
-        if (text.isEmpty()) return text
+    /** "Hello.World" -> "Hello. World", but not "GitHub", "Node.js", "example.com" or "3.5". */
+    private fun spaceSentences(text: String): String =
+        text.replace(missingSpace, " ").replace(Regex("""\s+"""), " ").trim()
 
-        return text
-            .replace(Regex("""(?<=[a-z])(?=[A-Z])"""), " ")
-            .replace(Regex("""(?<=[.,!?])(?=[A-Za-z])"""), " ")
-            .replace(Regex("""\s+"""), " ")
-            .trim()
-    }
+    private val missingSpace = Regex("""(?<=\p{Ll}[.!?])(?=\p{Lu})|(?<=\p{L},)(?=\p{L})""")
+    // After one letter the dot is an abbreviation, not the end of a sentence: "1990 г. поради", "т.е. като".
+    private val sentenceStart = Regex("""(?:^|(?<=[\p{L}\p{N}]{2}[.!?]\s))\p{Ll}""")
 
     /**
      * Format structured data like emails, URLs, and phone numbers.
@@ -434,38 +291,27 @@ class TextProcessor(
     }
 
     /**
-     * Format email addresses from spoken form.
-     * Pattern: "word at word dot word" → "word@word.word"
+     * Format email addresses from spoken form: "john dot smith at gmail dot com" → "john.smith@gmail.com".
+     * Engines often write the domain themselves, so "john at gmail.com" counts too, for mail hosts only:
+     * "the talk at example.com" is not an address. Every other "at" and "dot" is an ordinary word.
      */
     private fun formatEmails(text: String): String {
-        var result = text
-
-        // Pattern: Look for sequences like "word at word dot com/org/net"
-        // Example: "contact me at john dot smith at gmail dot com"
-        val emailPattern = Regex(
-            """(\b[\w]+(?:\s+dot\s+[\w]+)*\s+at\s+[\w]+(?:\s+dot\s+[\w]+)+)""",
-            RegexOption.IGNORE_CASE
-        )
-
-        result = emailPattern.replace(result) { match ->
-            var email = match.value
-                .replace(Regex("""\s+at\s+""", RegexOption.IGNORE_CASE), "@")
-                .replace(Regex("""\s+dot\s+""", RegexOption.IGNORE_CASE), ".")
-                .replace(Regex("""\s+"""), "")  // Remove all remaining spaces
-            email
+        val spoken = spokenEmail.replace(text) { match ->
+            match.value.replace(atWord, "@").replace(dotWord, ".")
         }
-
-        // Also handle simple patterns without context
-        // "john at gmail dot com" even if not in a sentence
-        result = result
-            .replace(Regex("""\bat\b""", RegexOption.IGNORE_CASE)) { "@" }
-            .replace(Regex("""\bdot\b""", RegexOption.IGNORE_CASE)) { "." }
-
-        // Clean up multiple spaces that may have been created
-        result = result.replace(Regex("""\s+"""), " ").trim()
-
-        return result
+        return writtenEmail.replace(spoken) { match -> match.value.replace(atWord, "@").replace(dotWord, ".") }
     }
+
+    private val atWord = Regex("""\s+at\s+""", RegexOption.IGNORE_CASE)
+    private val dotWord = Regex("""\s+dot\s+""", RegexOption.IGNORE_CASE)
+    private val spokenEmail = Regex(
+        """\b\w+(?:\s+dot\s+\w+)*\s+at\s+\w+(?:\s+dot\s+\w+)*\s+dot\s+(?:$TOP_LEVEL_DOMAINS)\b""",
+        RegexOption.IGNORE_CASE
+    )
+    private val writtenEmail = Regex(
+        """\b[\w.]+(?:\s+dot\s+\w+)*\s+at\s+(?:gmail|outlook|hotmail|yahoo|icloud|proton|protonmail|abv)\.\w+\b""",
+        RegexOption.IGNORE_CASE
+    )
 
     /**
      * Format URLs from spoken form.
@@ -491,7 +337,7 @@ class TextProcessor(
         // Pattern 2: Simple domain names
         // "google dot com", "github dot io"
         val domainPattern = Regex(
-            """\b[\w]+\s+dot\s+(?:com|org|net|edu|gov|io|co|uk|de|fr|jp|cn)\b""",
+            """\b[\w]+\s+dot\s+(?:$TOP_LEVEL_DOMAINS)\b""",
             RegexOption.IGNORE_CASE
         )
 
@@ -580,7 +426,7 @@ class TextProcessor(
         if (rawText.isEmpty()) return ""
 
         // Remove timestamps and trim once at the end
-        var text = normalizeChunkBoundaryText(removeTimestamps(rawText).trim())
+        var text = spaceSentences(removeTimestamps(rawText).trim())
         if (text.isEmpty()) return ""
 
         // Apply custom vocabulary (personal corrections)

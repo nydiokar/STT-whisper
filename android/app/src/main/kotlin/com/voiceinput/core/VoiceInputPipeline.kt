@@ -360,7 +360,7 @@ class VoiceInputPipeline(
         if (filtered.isEmpty()) return
 
         transcriptionCount++
-        accumulatedText = textProcessor.appendText(accumulatedText, filtered)
+        accumulatedText = textProcessor.appendText(accumulatedText, filtered, mayOverlap = false)
         Log.i(TAG, "Streaming line #$transcriptionCount committed (${accumulatedText.length} chars total)")
 
         scope.launch(Dispatchers.Main) {
