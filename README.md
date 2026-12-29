@@ -24,14 +24,12 @@ Real-time voice-to-text service with system-wide text insertion capabilities.
 - [Installation Guide](docs/desktop/user_guide/README.md)
 
 ### Android
-System-wide voice keyboard (IME) bringing desktop-quality filtering to mobile.
+Voice keyboard and voice notes, fully on the device.
 
-**Status**: ✅ **IME Complete!**
-- Professional voice keyboard with dual modes (Tap/Hold)
-- Real-time audio visualizer
-- Advanced hallucination filtering
-- Cosmos-themed modern UI
-- See [Current Status](docs/CURRENT_STATUS_2025_10_26.md) for details
+**Status**: released. [Download the APK](https://github.com/nydiokar/STT-whisper/releases/latest) (Android 15+).
+- TinyASR (default), Whisper and Moonshine engines
+- Recommended: TinyASR. On a Galaxy A34 it returns text in 0.3 s (English) and 1 s (Bulgarian), against 5 to 7 s for Whisper
+- [Results and method](docs/android/TINYASR.md), [install and build](android/README.md)
 
 ## 🚀 Quick Start
 
@@ -60,7 +58,7 @@ python -m voice_input_service
 
 ### Android
 
-> 🚧 Android version is under active development. See [Android Port Plan](ANDROID_PORT_PLAN.md) for progress.
+See [android/README.md](android/README.md).
 
 ## 📚 Documentation
 
@@ -76,9 +74,8 @@ python -m voice_input_service
 - [Development Guide](docs/desktop/development/README.md) - Contributing
 
 ### Android Development
-- [Android Port Plan](ANDROID_PORT_PLAN.md) - Complete execution roadmap
-- [Quick Start](QUICKSTART.md) - Jump in fast
-- [Component Mapping](ANDROID_PORT_PLAN.md#-core-component-porting-guide) - Python to Kotlin
+- [Install and build](android/README.md)
+- [Speech engines: results and method](docs/android/TINYASR.md)
 
 ## 🏗️ Architecture
 
@@ -219,7 +216,7 @@ See [GitHub Issues](https://github.com/yourusername/STT/issues) for current bugs
 - Windows-only keyboard shortcuts (for now)
 
 **Android**:
-- In development - not yet functional
+- English phrases inside a Bulgarian sentence are dropped by both TinyASR and Whisper
 
 ## 📝 License
 

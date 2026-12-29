@@ -1,16 +1,43 @@
 # TinyASR in the Android app
 
-TinyASR is a second speech engine next to Whisper. Whisper stays the default. Settings has Engine, Language, Model,
+TinyASR is the default speech engine; Whisper and Moonshine stay selectable. Settings has Engine, Language, Model,
 Personal words (TinyASR only) and Keep recordings; a change applies the next time the keyboard opens. All processing is
-on the device. Measured 2026-12-29 on branch `tinyasr-engine`.
+on the device. Measured 2026-12-29 on PC and emulator, 2026-12-29/30 on a Galaxy A34.
 
 ## Recommendation
 
-Use TinyASR for Bulgarian and for long dictation. For short English dictation it is slightly less accurate than Whisper
-(WER 8.3 against 7.2) and much faster; with a personal word list it is the better one on technical English.
-Keep Whisper as the default until the A34 run below confirms the speed on the phone.
+**Use TinyASR.** On the A34 the text arrives 7 to 17 times sooner than with Whisper, for a tenth of the CPU or less and
+under half the memory. Bulgarian is far more accurate, short English about the same. With a personal word list it is
+also the better one on technical English.
+
+It covers English, Russian, Ukrainian, Bulgarian, Serbian, Croatian, Bosnian, Slovenian and Macedonian. For any other
+language choose Whisper under Engine. A language TinyASR cannot take falls back to Whisper.
 
 Do not expect either engine to handle English phrases inside a Bulgarian sentence: both drop them.
+
+## On the phone: Galaxy A34 (SM-A346B)
+
+The release candidate's pipeline, 60 clips (30 English, 30 Bulgarian) played at speaking speed, one engine per run.
+
+| | TinyASR | Whisper |
+|---|---|---|
+| Stop to text, English: median / 90th percentile / worst | 0.31 / 0.47 / 0.87 s | 5.4 / 5.9 / 6.0 s |
+| Stop to text, Bulgarian: median / 90th percentile / worst | 1.02 / 1.52 / 1.62 s | 7.1 / 8.8 / 10.0 s |
+| CPU s per audio s, English / Bulgarian | 0.16 / 0.21 | 2.94 / 2.42 |
+| Engine load, English / Bulgarian | 0.28 / 0.55 s | 2.9 / 2.9 s |
+| Process memory (PSS), engine loaded | 109-231 MB | 501-567 MB |
+| Peak resident memory | 458 MB | 954 MB |
+| Battery temperature, start to end | 29.4 to 29.1 C | 29.1 to 30.2 C |
+| Android thermal status | 0 | 0 |
+
+| WER % on the phone | clips | TinyASR | Whisper |
+|---|---|---|---|
+| English (FLEURS) | 20 | 10.4 | 10.2 |
+| Bulgarian (FLEURS) | 30 | 9.3 | 41.3 |
+| Everyday phrases (synthetic) | 10 | 6.4 | 11.5 |
+
+Whisper punctuated the English clips better (punctuation F1 77 against 66). Battery drain was not measured: the phone
+was charging over USB.
 
 ## Results
 
@@ -98,12 +125,12 @@ costs accuracy, 5 ruins it (English 25.4).
 | | Evidence |
 |---|---|
 | Works outside the app, offline, checksums verified | `tools/asr_eval/smoke.py`; upstream's own tests pass |
-| Both engines selectable without code changes, Whisper default | tapped through Settings and dictated into a contact form and a dialog, English and Bulgarian |
+| Both engines selectable without code changes, TinyASR default | tapped through Settings and dictated into a contact form and a dialog, English and Bulgarian |
 | Regression tests | 55 JVM tests, 20 device tests (`EngineWorkflowTest`) |
 | Silence, long pauses, 5.5-minute recording, rapid start/stop, consecutive sessions, switching, cancel, release during inference, leaks, damaged model, invalid language, offline | `EngineWorkflowTest` |
 | Three evaluations | above |
 | Moonshine after the shared changes | **not verified**: its model files are not on this PC and it runs on arm64 only |
-| Speed, heat and battery on the A34 | **needs the phone**, below |
+| Battery drain and a long heat soak on the A34 | **not measured**, below |
 | Your own recordings | **none exist**, below |
 | TinyASR's language detector, paragraph model and low-CPU mode | not evaluated; the app does not use them |
 
@@ -115,7 +142,10 @@ that made them. Without audio they cannot be used to compare engines. The PC has
 
 Export the text: in the app tap 📤, then Spreadsheet (.csv). Nothing needs to be installed for that.
 
-The last Recorder audio needs a debuggable build. The backup from July is one; if the phone has a release build, `run-as` refuses until the debug APK below is installed:
+The last Recorder audio, and a copy of the stored notes, need a debuggable build. `run-as` refuses on a release build;
+install the debug APK over it (same key, data kept):
+
+    cmd /c "adb exec-out run-as com.voiceinput cat shared_prefs/voice_notes.xml > voice_notes.xml"
 
     cmd /c "adb exec-out run-as com.voiceinput cat files/voice_input_data/diagnostics/last_recorder_audio.pcm > last_recorder_audio.pcm"
 
@@ -129,19 +159,25 @@ and list the clips in a `manifest.jsonl` as `build_corpus.py` does.
 ## Measuring on the A34
 
 **Never run Gradle's `connectedAndroidTest` on the phone: it uninstalls the app, and your notes with it.** Do not uninstall. Export
-the notes first. From the repository, with USB debugging on:
+the notes first. From the repository, with USB debugging on, after `gradlew :app:assembleDebug :app:assembleDebugAndroidTest`:
 
     adb install -r android\app\build\outputs\apk\debug\app-debug.apk
 
-    adb install -r android\app\build\outputs\apk\androidTest\debug\app-debug-androidTest.apk
+    adb install -r -t android\app\build\outputs\apk\androidTest\debug\app-debug-androidTest.apk
 
-    adb push ..\_tinyasr_eval\device\eval /sdcard/Android/data/com.voiceinput/files/
+The app must own its folders and cannot read one that adb creates, so open it up, and push the folder's contents:
+
+    adb shell "mkdir -p /sdcard/Android/data/com.voiceinput/files/eval; chmod 777 /sdcard/Android/data/com.voiceinput/files/eval"
+
+    adb push ..\_tinyasr_eval\device\eval\. /sdcard/Android/data/com.voiceinput/files/eval/
 
     adb shell am instrument -w -e class com.voiceinput.CorpusEvaluationTest -e asrEngine TINYASR -e realtime true -e items rt.jsonl com.voiceinput.test/androidx.test.runner.AndroidJUnitRunner
 
     adb shell am instrument -w -e class com.voiceinput.CorpusEvaluationTest -e asrEngine WHISPER -e realtime true -e items rt.jsonl com.voiceinput.test/androidx.test.runner.AndroidJUnitRunner
 
-    adb pull /sdcard/Android/data/com.voiceinput/files/eval results-a34
+The result files are private to the app, so `adb pull` is refused; read them through it:
+
+    cmd /c "adb exec-out run-as com.voiceinput cat /sdcard/Android/data/com.voiceinput/files/eval/app_tinyasr_realtime.jsonl > app_tinyasr_realtime.jsonl"
 
 `finalMs` is the wait after stop, `cpuMs` the CPU time, `*.memory.json` the memory. For heat, leave out `-e realtime true -e items rt.jsonl`
 (all 575 clips back to back) and compare `totalMs / audioMs` of the first and last clips; `adb shell dumpsys thermalservice` shows the temperature.

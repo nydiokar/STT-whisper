@@ -1,84 +1,25 @@
-# Voice Input Service - Android
+# Voice Input - Android
 
-> System-wide voice keyboard (IME) with advanced hallucination filtering and Silero VAD
+A voice keyboard and voice notes app. Speech is turned into text on the phone.
 
-**Status**: 🚧 Under Development (Phase 0 complete)
+## Install
 
-## Overview
+Download the APK from [Releases](https://github.com/nydiokar/STT-whisper/releases/latest) and open it on the phone
+(Android 15 or newer). It installs over an earlier version and keeps your notes. **Do not uninstall to update**:
+that deletes the notes. Export them first from the main screen (share icon, Spreadsheet).
 
-Android port of the Voice Input Service, bringing desktop-quality voice transcription to mobile as an Input Method Editor (IME/keyboard).
+## Engines
 
-## Features (Planned)
+**TinyASR is the default and the one to use** for English, Russian, Ukrainian, Bulgarian and the South Slavic languages:
+on a Galaxy A34 the text arrives in 0.3 s (English) or 1 s (Bulgarian) against 5 to 7 s with Whisper. Choose Whisper in
+Settings for other languages. Numbers and method: [TINYASR.md](../docs/android/TINYASR.md).
 
-- ✨ Advanced hallucination filtering (40+ patterns)
-- 🎯 Silero VAD for intelligent silence detection
-- 🔄 Smart text processing with overlap detection
-- ⌨️ System-wide keyboard integration
-- 🎤 Continuous and manual recording modes
-- 🌍 Multi-language support
+## Build
 
-## Development Status
+Needs JDK 17+ and the Android SDK (36).
 
-See [PROGRESS.md](../PROGRESS.md) for current implementation status.
+    powershell -ExecutionPolicy Bypass -File android\tinyasr\build.ps1 -ModelsOnly
 
-**Current Phase**: Setting up Android project structure
+    cd android; .\gradlew :app:assembleRelease
 
-## Building from Source
-
-> ⚠️ Project setup in progress. Build instructions coming soon.
-
-### Prerequisites
-
-- Android Studio Arctic Fox or later
-- Android SDK 24+ (Android 7.0)
-- Kotlin 1.9+
-- Gradle 8.0+
-
-### Setup
-
-```bash
-# Clone repository
-git clone https://github.com/yourusername/STT
-cd STT/android
-
-# Open in Android Studio
-# File → Open → select STT/android
-
-# Wait for Gradle sync
-# Build → Make Project
-```
-
-## Architecture
-
-```
-AudioRecord → AudioProcessor (VAD) → WhisperEngine → TextProcessor → IME
-```
-
-### Core Components (To Be Implemented)
-
-1. **TextProcessor.kt** - Port of Python hallucination filtering logic
-2. **SileroVAD.kt** - Voice activity detection using ONNX Runtime
-3. **WhisperEngine.kt** - whisper.cpp JNI wrapper
-4. **AudioProcessor.kt** - Audio buffering and processing pipeline
-5. **VoiceInputIME.kt** - Input Method Editor implementation
-
-## Contributing
-
-See [Android Port Plan](../ANDROID_PORT_PLAN.md) for detailed implementation roadmap.
-
-### Current Needs
-
-- [ ] Android project setup
-- [ ] Component porting (TextProcessor first)
-- [ ] Whisper.cpp integration
-- [ ] IME implementation
-
-## Documentation
-
-- [Port Plan](../ANDROID_PORT_PLAN.md) - Complete execution roadmap
-- [Quick Start](../QUICKSTART.md) - Developer onboarding
-- [Core Algorithms](../docs/core/) - Shared logic documentation
-
-## License
-
-MIT License - Same as desktop version
+The release APK is signed with the local debug key, so a build from another PC cannot update an installed one.

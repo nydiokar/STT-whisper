@@ -82,19 +82,19 @@ class PreferencesManager(context: Context) {
 
     /**
      * Which speech-to-text engine the IME and service use.
-     * Default: WHISPER (unchanged behavior for existing users).
+     * Default: TINYASR, for anyone who has not chosen one (see docs/android/TINYASR.md).
      *
-     * An engine whose model files are missing falls back to Whisper at
-     * initialization time.
+     * An engine that cannot run (model files missing, or no model for the
+     * language) falls back to Whisper at initialization time.
      */
     var transcriptionEngine: TranscriptionEngineType
         get() {
-            val name = prefs.getString(KEY_TRANSCRIPTION_ENGINE, TranscriptionEngineType.WHISPER.name)
-                ?: TranscriptionEngineType.WHISPER.name
+            val name = prefs.getString(KEY_TRANSCRIPTION_ENGINE, TranscriptionEngineType.TINYASR.name)
+                ?: TranscriptionEngineType.TINYASR.name
             return try {
                 TranscriptionEngineType.valueOf(name)
             } catch (e: IllegalArgumentException) {
-                TranscriptionEngineType.WHISPER
+                TranscriptionEngineType.TINYASR
             }
         }
         set(value) {
