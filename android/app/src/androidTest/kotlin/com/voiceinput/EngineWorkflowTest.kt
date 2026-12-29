@@ -46,18 +46,15 @@ class EngineWorkflowTest {
     private val tinyAsr = EngineSelection(TranscriptionEngineType.TINYASR, null, "en")
     private val jfk: ByteArray = context.assets.open("jfk.wav").use { it.readBytes() }.let { it.copyOfRange(78, it.size) }
 
-    private var keptSetting = false
+    private val settings = SavedSettings(context)
 
     @Before
-    fun rememberSettings() {
-        keptSetting = PreferencesManager(context).keepRecordings
-        PreferencesManager(context).keepRecordings = false
+    fun startFromDefaults() {
+        PreferencesManager(context).apply { keepRecordings = false; personalWords = "" }
     }
 
     @After
-    fun restoreSettings() {
-        PreferencesManager(context).keepRecordings = keptSetting
-    }
+    fun restoreSettings() = settings.restore()
 
     private suspend fun load(selection: EngineSelection): TranscriptionEngine {
         val result = checkNotNull(TranscriptionEngineFactory.create(context, selection))

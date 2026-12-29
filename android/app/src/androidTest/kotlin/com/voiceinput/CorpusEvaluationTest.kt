@@ -17,6 +17,7 @@ import com.voiceinput.core.EngineSelection
 import com.voiceinput.core.TranscriptionEngineFactory
 import com.voiceinput.core.VoiceInputPipeline
 import kotlinx.coroutines.runBlocking
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -28,7 +29,7 @@ import java.io.File
  *
  * Skipped unless started with `-e asrEngine WHISPER|TINYASR`. Reads eval/items.jsonl ({id, lang, path}) and raw
  * 16 kHz PCM from the app's external files directory; writes eval/NAME.jsonl with raw text, final text and times.
- * `-e words FILE` sets the personal words to a file's text, and clears them afterwards.
+ * `-e words FILE` sets the personal words to a file's text, and restores yours afterwards.
  * `-e realtime true` plays at speaking speed, so that finalMs is what the user waits after pressing stop.
  */
 @RunWith(AndroidJUnit4::class)
@@ -46,6 +47,12 @@ class CorpusEvaluationTest {
 
     private fun pssMb(): Long = Debug.MemoryInfo().also(Debug::getMemoryInfo).totalPss / 1024L
 
+    private val context: Context = ApplicationProvider.getApplicationContext()
+    private val settings = SavedSettings(context)
+
+    @After
+    fun restoreSettings() = settings.restore()
+
     @Test
     fun evaluate() = runBlocking {
         val args = InstrumentationRegistry.getArguments()
@@ -53,12 +60,11 @@ class CorpusEvaluationTest {
         assumeTrue(engineName != null)
         val type = TranscriptionEngineType.valueOf(engineName!!)
         val realtime = args.getString("realtime") == "true"
-        val context: Context = ApplicationProvider.getApplicationContext()
         val dir = File(context.getExternalFilesDir(null), "eval")
         val gson = Gson()
         val items = File(dir, args.getString("items") ?: "items.jsonl").readLines().map { gson.fromJson(it, JsonObject::class.java) }
         val words = args.getString("words")?.let { File(dir, it).readText().trim() }.orEmpty()
-        PreferencesManager(context).personalWords = words
+        PreferencesManager(context).apply { keepRecordings = false; personalWords = words }
         val name = "app_${type.name.lowercase()}${if (realtime) "_realtime" else ""}${if (words.isEmpty()) "" else "_words"}"
         val memory = mutableMapOf("before" to pssMb())
 
@@ -96,7 +102,6 @@ class CorpusEvaluationTest {
                 pipeline.release()
             }
         }
-        PreferencesManager(context).personalWords = ""
         memory["peakRssMb"] = File("/proc/self/status").readLines().first { it.startsWith("VmHWM") }.filter(Char::isDigit).toLong() / 1024
         File(dir, "$name.memory.json").writeText(gson.toJson(memory))
         Log.i("CorpusEvaluation", "$name $memory")
