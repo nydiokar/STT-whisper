@@ -27,6 +27,7 @@ class AudioProcessor(
     private val transcriptionEngine: TranscriptionEngine,
     private val textProcessor: TextProcessor,
     private var config: AppConfig,
+    private val onRawText: (String) -> Unit = {},
     private val onResult: (TranscriptionResult) -> Unit
 ) {
 
@@ -425,8 +426,12 @@ class AudioProcessor(
             if (text.isNotEmpty()) {
                 Log.d(TAG, "AudioProcessor received transcription result: '${text.take(50)}...'")
 
-                // Apply text processing (hallucination filtering, etc.)
-                val filteredText = textProcessor.filterHallucinations(text)
+                onRawText(text)
+                val filteredText = if (transcriptionEngine.needsHallucinationFilter) {
+                    textProcessor.filterHallucinations(text)
+                } else {
+                    text
+                }
 
                 if (filteredText.isNotEmpty()) {
                     // Create final result with filtered text

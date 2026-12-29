@@ -9,10 +9,10 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import com.voiceinput.core.AudioRecorder
+import com.voiceinput.core.EngineSelection
 import com.voiceinput.core.TranscriptionEngine
 import com.voiceinput.core.TranscriptionEngineFactory
 import com.voiceinput.core.VoiceInputPipeline
-import com.voiceinput.core.TextProcessor
 import com.voiceinput.config.ConfigRepository
 import com.voiceinput.config.PreferencesManager
 import com.voiceinput.config.InputMode
@@ -42,7 +42,7 @@ import android.util.Log
  * - VoiceInputIME (this) - IME service, lifecycle, & orchestration
  * - VoiceKeyboardView - UI & user interactions
  * - AudioRecorder - Microphone capture
- * - WhisperEngine - Speech-to-text transcription
+ * - TranscriptionEngine - Speech-to-text, whichever one the user selected
  */
 class VoiceInputIME : InputMethodService(), LifecycleOwner {
 
@@ -60,7 +60,7 @@ class VoiceInputIME : InputMethodService(), LifecycleOwner {
     // Voice processing components (lazy init to save memory)
     private var audioRecorder: AudioRecorder? = null
     private var transcriptionEngine: TranscriptionEngine? = null
-    private val textProcessor = TextProcessor()  // For filtering hallucinations + smart formatting
+    private var loadedSelection: EngineSelection? = null
     private var voicePipeline: VoiceInputPipeline? = null
 
     // Configuration
@@ -95,9 +95,6 @@ class VoiceInputIME : InputMethodService(), LifecycleOwner {
         isTapMode = (preferencesManager.defaultMode == InputMode.TAP)
         Log.i(TAG, "Loaded saved mode: ${if (isTapMode) "TAP" else "HOLD"}")
 
-        // Configure text processor with smart formatting preference
-        textProcessor.setSmartFormattingEnabled(preferencesManager.smartFormattingEnabled)
-        Log.i(TAG, "Smart formatting: ${if (preferencesManager.smartFormattingEnabled) "enabled" else "disabled"}")
     }
 
     override fun onCreateInputView(): View {
@@ -141,6 +138,17 @@ class VoiceInputIME : InputMethodService(), LifecycleOwner {
         updateKeyboardForInputType(attribute)
     }
 
+    /** Settings may have changed since the keyboard was last shown: load the engine they name now. */
+    override fun onStartInputView(editorInfo: EditorInfo?, restarting: Boolean) {
+        super.onStartInputView(editorInfo, restarting)
+        if (!isInitialized || isRecording) return
+        if (loadedSelection != TranscriptionEngineFactory.currentSelection(this)) {
+            Log.i(TAG, "Engine settings changed - reloading")
+            cleanup()
+            initializeComponents()
+        }
+    }
+
     override fun onFinishInput() {
         super.onFinishInput()
         Log.d(TAG, "Input finished")
@@ -173,13 +181,14 @@ class VoiceInputIME : InputMethodService(), LifecycleOwner {
      */
     private fun initializeComponents() {
         serviceScope.launch {
+            var loadingJob: kotlinx.coroutines.Job? = null
             try {
                 keyboardView?.showStatus("Initializing voice recognition...")
                 keyboardView?.setMicrophoneEnabled(false)
 
                 // Show animated loading
                 var dots = 0
-                val loadingJob = serviceScope.launch {
+                loadingJob = serviceScope.launch {
                     while (true) {
                         kotlinx.coroutines.delay(500)
                         dots = (dots + 1) % 4
@@ -200,14 +209,12 @@ class VoiceInputIME : InputMethodService(), LifecycleOwner {
                 }
 
                 // Initialize the user-selected engine (heavy - do in background).
-                // Moonshine falls back to Whisper if its model files are missing.
-                val engineResult = TranscriptionEngineFactory.create(
-                    context = this@VoiceInputIME,
-                    requested = preferencesManager.transcriptionEngine,
-                    language = config.transcription.language,
-                    whisperAssetPath = "models/"
-                ) ?: throw IllegalStateException("No transcription engine could be initialized")
+                // Falls back to Whisper if the selected engine cannot run.
+                val selection = TranscriptionEngineFactory.currentSelection(this@VoiceInputIME)
+                val engineResult = TranscriptionEngineFactory.create(this@VoiceInputIME, selection)
+                    ?: throw IllegalStateException("No transcription engine could be initialized")
                 transcriptionEngine = engineResult.engine
+                loadedSelection = selection
 
                 // Initialize voice pipeline with VAD-based segmentation
                 voicePipeline = VoiceInputPipeline(
@@ -221,13 +228,13 @@ class VoiceInputIME : InputMethodService(), LifecycleOwner {
                 voicePipeline?.setSmartFormattingEnabled(preferencesManager.smartFormattingEnabled)
 
                 loadingJob.cancel()
-
                 isInitialized = true
                 keyboardView?.showStatus("Ready to speak!")
                 keyboardView?.setMicrophoneEnabled(true)
 
                 Log.i(TAG, "Voice components initialized (engine=${engineResult.active}, requested=${engineResult.requested})")
             } catch (e: Exception) {
+                loadingJob?.cancel()
                 Log.e(TAG, "Failed to initialize voice components", e)
                 keyboardView?.showError("Initialization failed: ${e.message}")
                 isInitialized = false
@@ -404,8 +411,7 @@ class VoiceInputIME : InputMethodService(), LifecycleOwner {
                 val processedText = pipeline.stopListening()
                 pipeline.clearText()
 
-
-                if (processedText.isEmpty() || !textProcessor.isValidUtterance(processedText)) {
+                if (processedText.isEmpty() || !pipeline.isValidUtterance(processedText)) {
                     keyboardView?.showError("No speech detected")
                     Log.w(TAG, "Transcription returned empty after VAD chunking")
                 } else {
@@ -434,8 +440,7 @@ class VoiceInputIME : InputMethodService(), LifecycleOwner {
             try {
                 isRecording = false
                 timerJob?.cancel()
-                voicePipeline?.stopListening()
-                voicePipeline?.clearText()
+                voicePipeline?.cancelListening()
 
                 keyboardView?.showReadyState()
                 keyboardView?.showTemporaryStatus("Cancelled", 5000L)

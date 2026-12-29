@@ -37,10 +37,15 @@ class WhisperEngine(
 
         // Whisper token IDs
         private const val START_TOKEN_ID = 50258
-        private const val ENGLISH_TOKEN_ID = 50259  // Language token for English
         private const val TRANSCRIBE_TOKEN_ID = 50359
         private const val NO_TIMESTAMPS_TOKEN_ID = 50363
         private const val EOS_TOKEN_ID = 50257
+
+        /** Language tokens of the multilingual model, by app language code. */
+        val LANGUAGE_TOKENS: Map<String, Int> = mapOf(
+            "en" to 50259, "ru" to 50263, "uk" to 50280, "hr" to 50291, "bg" to 50292,
+            "sr" to 50303, "sl" to 50305, "mk" to 50308, "bs" to 50315
+        )
 
         // Limits
         private const val MAX_TOKENS = 445  // Maximum tokens per transcription
@@ -108,6 +113,9 @@ class WhisperEngine(
             Log.e(TAG, "❌ Failed to initialize ONNX Whisper", e)
             e.printStackTrace()
             false
+        } catch (e: LinkageError) {
+            Log.e(TAG, "ONNX Runtime is not usable on this device", e)
+            false
         }
     }
 
@@ -118,7 +126,7 @@ class WhisperEngine(
         return ModelInfo(
             name = "whisper-small-onnx",
             path = "assets/models/",
-            language = "en",
+            language = language,
             isInitialized = initialized,
             type = "ONNX Runtime (APU accelerated)"
         )
@@ -350,7 +358,7 @@ class WhisperEngine(
 
             return@withContext TranscriptionResult(
                 text = text.trim(),
-                language = "en",
+                language = language,
                 segments = emptyList(),
                 confidence = 1.0f,
                 processingTimeMs = totalDuration,
@@ -384,10 +392,10 @@ class WhisperEngine(
         // Calculate max tokens based on audio duration
         val maxTokens = ((audioDurationSec * MAX_TOKENS_PER_SECOND).toInt()).coerceAtMost(MAX_TOKENS)
 
-        // Initial decoder tokens: <|startoftranscript|>, <|en|>, <|transcribe|>, <|notimestamps|>
+        // Initial decoder tokens: <|startoftranscript|>, <|language|>, <|transcribe|>, <|notimestamps|>
         val initialTokens = intArrayOf(
             START_TOKEN_ID,
-            ENGLISH_TOKEN_ID,
+            LANGUAGE_TOKENS[language] ?: LANGUAGE_TOKENS.getValue("en"),
             TRANSCRIBE_TOKEN_ID,
             NO_TIMESTAMPS_TOKEN_ID
         )
@@ -460,12 +468,8 @@ class WhisperEngine(
             // ✅ FIX: Collect ALL non-special tokens from any iteration
             // The decoder outputs tokens at EVERY iteration, not just after forced prompts.
             // Previously we skipped iterations 1-4, which threw away the first word!
-            val isSpecialToken = currentToken == START_TOKEN_ID || 
-                                 currentToken == ENGLISH_TOKEN_ID || 
-                                 currentToken == TRANSCRIBE_TOKEN_ID || 
-                                 currentToken == NO_TIMESTAMPS_TOKEN_ID
-            
-            if (!isSpecialToken && currentToken != EOS_TOKEN_ID) {
+            // Everything from EOS up is a control token (language, task, timestamp), never text.
+            if (currentToken < EOS_TOKEN_ID) {
                 tokens.add(currentToken)
             }
 

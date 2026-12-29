@@ -13,10 +13,13 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import com.voiceinput.core.AudioRecorder
+import com.voiceinput.core.EngineSelection
 import com.voiceinput.core.TranscriptionEngine
 import com.voiceinput.core.TranscriptionEngineFactory
 import com.voiceinput.core.VoiceInputPipeline
 import com.voiceinput.config.ConfigRepository
+import com.voiceinput.config.PreferencesManager
+import com.voiceinput.config.TranscriptionEngineType
 import com.voiceinput.data.Note
 import com.voiceinput.data.NotesRepository
 import kotlinx.coroutines.*
@@ -69,7 +72,6 @@ class RecorderActivity : AppCompatActivity() {
         private const val TAG = "RecorderActivity"
         private const val PERMISSION_REQUEST_CODE = 1001
         private const val EXTRA_TRANSCRIPTION_ENGINE = "com.voiceinput.extra.TRANSCRIPTION_ENGINE"
-        private const val ENGINE_MOONSHINE = "moonshine"
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -94,10 +96,7 @@ class RecorderActivity : AppCompatActivity() {
                 val configRepository = ConfigRepository(this@RecorderActivity)
                 val config = configRepository.load()
                 audioRecorder = AudioRecorder()
-                val engine = initializeRecorderTranscriptionEngine(
-                    configRepository = configRepository,
-                    language = config.transcription.language
-                )
+                val engine = TranscriptionEngineFactory.create(this@RecorderActivity, requestedSelection())?.engine
                 transcriptionEngine = engine
 
                 if (engine != null) {
@@ -107,6 +106,9 @@ class RecorderActivity : AppCompatActivity() {
                         transcriptionEngine = engine,
                         config = config,
                         onResult = null
+                    )
+                    voicePipeline?.setSmartFormattingEnabled(
+                        PreferencesManager(this@RecorderActivity).smartFormattingEnabled
                     )
                     Log.i(TAG, "Components initialized successfully with ${engine.engineId}")
                 } else {
@@ -512,27 +514,16 @@ class RecorderActivity : AppCompatActivity() {
         }
     }
 
-    private suspend fun initializeRecorderTranscriptionEngine(
-        configRepository: ConfigRepository,
-        language: String
-    ): TranscriptionEngine? {
-        // An explicit intent extra (used by diagnostics) overrides the saved
-        // preference; otherwise honor the user's engine choice.
-        val requestedEngine = intent?.getStringExtra(EXTRA_TRANSCRIPTION_ENGINE)
-        val requestedType = when (requestedEngine) {
-            ENGINE_MOONSHINE -> com.voiceinput.config.TranscriptionEngineType.MOONSHINE
-            null -> com.voiceinput.config.PreferencesManager(this@RecorderActivity).transcriptionEngine
-            else -> {
-                Log.w(TAG, "Unknown transcription engine request: $requestedEngine; using saved preference")
-                com.voiceinput.config.PreferencesManager(this@RecorderActivity).transcriptionEngine
-            }
+    /** The user's engine, unless a diagnostic intent names another one ("whisper", "moonshine", "tinyasr"). */
+    private fun requestedSelection(): EngineSelection {
+        val saved = TranscriptionEngineFactory.currentSelection(this)
+        val name = intent?.getStringExtra(EXTRA_TRANSCRIPTION_ENGINE) ?: return saved
+        val type = TranscriptionEngineType.entries.firstOrNull { it.name.equals(name, ignoreCase = true) }
+        if (type == null) {
+            Log.w(TAG, "Unknown transcription engine request: $name; using saved preference")
+            return saved
         }
-
-        return TranscriptionEngineFactory.create(
-            context = this@RecorderActivity,
-            requested = requestedType,
-            language = language
-        )?.engine
+        return saved.copy(type = type)
     }
 
     private fun stopRecording() {

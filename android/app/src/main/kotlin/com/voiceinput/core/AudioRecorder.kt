@@ -22,7 +22,7 @@ import kotlin.coroutines.coroutineContext
  * @param chunkSize Number of bytes per buffer chunk
  * @param channels Number of audio channels (1=mono)
  */
-class AudioRecorder(
+open class AudioRecorder(
     private val sampleRate: Int = 16000,
     private val chunkSize: Int = 960,  // Align with VAD frame size to prevent first word loss
     private val channels: Int = 1
@@ -106,7 +106,7 @@ class AudioRecorder(
      * Start recording audio
      * @return true if started successfully
      */
-    fun start(): Boolean {
+    open fun start(): Boolean {
         if (isRecording) {
             Log.w(TAG, "Already recording")
             return false
@@ -157,16 +157,17 @@ class AudioRecorder(
      * Stop recording audio
      * @return Recorded audio data as ByteArray
      */
-    fun stop(): ByteArray {
+    open fun stop(): ByteArray {
         if (!isRecording) {
             return synchronized(lock) {
                 concatenateAudioData()
             }
         }
 
+        // First, so that audioStream() ends normally instead of reporting the read that stop() interrupts.
+        isRecording = false
         try {
             audioRecord?.stop()
-            isRecording = false
             Log.i(TAG, "Recording stopped")
         } catch (e: Exception) {
             Log.e(TAG, "Error stopping recording", e)
@@ -182,7 +183,7 @@ class AudioRecorder(
      * Get audio stream as Flow for real-time processing
      * Emits audio chunks as they're recorded
      */
-    fun audioStream(): Flow<ByteArray> = flow {
+    open fun audioStream(): Flow<ByteArray> = flow {
         if (!isRecording) {
             Log.w(TAG, "Not recording, cannot stream audio")
             return@flow
@@ -206,7 +207,7 @@ class AudioRecorder(
 
                 // Emit for real-time processing
                 emit(chunk)
-            } else if (bytesRead < 0) {
+            } else if (bytesRead < 0 && isRecording) {
                 Log.e(TAG, "AudioRecord read error: $bytesRead")
                 handleReadFailure(bytesRead)
                 throw IllegalStateException("AudioRecord read failed with code $bytesRead")
@@ -255,7 +256,7 @@ class AudioRecorder(
     /**
      * Release resources
      */
-    fun release() {
+    open fun release() {
         stop()
         releaseAudioRecord()
         Log.i(TAG, "AudioRecord released")

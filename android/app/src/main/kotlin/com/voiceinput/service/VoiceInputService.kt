@@ -99,13 +99,8 @@ class VoiceInputService : Service() {
                 // Initialize audio recorder
                 audioRecorder = AudioRecorder()
 
-                // Initialize the user-selected engine (Moonshine falls back to Whisper).
-                val preferencesManager = com.voiceinput.config.PreferencesManager(this@VoiceInputService)
-                val engineResult = com.voiceinput.core.TranscriptionEngineFactory.create(
-                    context = this@VoiceInputService,
-                    requested = preferencesManager.transcriptionEngine,
-                    language = currentConfig!!.transcription.language
-                )
+                // Initialize the user-selected engine (falls back to Whisper).
+                val engineResult = TranscriptionEngineFactory.create(this@VoiceInputService)
 
                 if (engineResult != null) {
                     transcriptionEngine = engineResult.engine

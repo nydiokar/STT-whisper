@@ -166,8 +166,7 @@ class HelpActivity : AppCompatActivity() {
             → No data sent to servers
             → Your voice never leaves your device
             
-            Models: Whisper Small (161 MB)
-            Acceleration: APU/NNAPI + CPU fallback
+            Engines: Whisper, Moonshine or TinyASR (Settings → Engine)
             """.trimIndent()
         ))
 

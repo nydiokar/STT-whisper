@@ -81,7 +81,7 @@ class MoonshineTranscriptionEngine(
                 )
                 transcriber = instance
                 true
-            } catch (e: UnsatisfiedLinkError) {
+            } catch (e: LinkageError) {
                 false
             } catch (e: RuntimeException) {
                 false

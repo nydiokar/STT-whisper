@@ -3,8 +3,12 @@ package com.voiceinput.core
 import android.content.Context
 import android.util.Log
 import com.voiceinput.config.AppConfig
+import com.voiceinput.data.RecordingArchive
 import kotlinx.coroutines.*
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -29,8 +33,10 @@ class VoiceInputPipeline(
         private const val TAG = "VoiceInputPipeline"
     }
 
-    private val textProcessor = TextProcessor()
+    // One word alone is a typical Whisper hallucination, but real speech from an engine without them.
+    private val textProcessor = TextProcessor(minWords = if (transcriptionEngine.needsHallucinationFilter) 2 else 1)
     private val audioProcessor: AudioProcessor
+    private val recordingArchive = RecordingArchive(context)
 
     // Memory management coordination
     private val memoryManager = MemoryManager(context)
@@ -38,10 +44,16 @@ class VoiceInputPipeline(
     // State (using AtomicBoolean for thread-safety)
     private val isRunning = AtomicBoolean(false)
     private var job: Job? = null
+
+    /** Serializes start and stop: a start right after a stop waits for the last session to finish decoding. */
+    private val lifecycle = Mutex()
     private val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
 
     // Accumulated text (using desktop approach - immediate streaming)
     private var accumulatedText = ""
+
+    /** What the engine wrote, before any of the app's text rules. */
+    private val rawText = mutableListOf<String>()
 
     // Callbacks
     private var onTranscriptionUpdate: ((String) -> Unit)? = null
@@ -61,6 +73,7 @@ class VoiceInputPipeline(
             transcriptionEngine = transcriptionEngine,
             textProcessor = textProcessor,
             config = config,
+            onRawText = { rawText += it },
             onResult = { result ->
                 handleTranscriptionResult(result)
             }
@@ -140,7 +153,9 @@ class VoiceInputPipeline(
     /**
      * Start listening and transcribing with comprehensive memory monitoring
      */
-    suspend fun startListening() {
+    suspend fun startListening() = lifecycle.withLock { startSession() }
+
+    private suspend fun startSession() {
         if (isRunning.getAndSet(true)) {
             Log.w(TAG, "Pipeline already running")
             return
@@ -175,10 +190,11 @@ class VoiceInputPipeline(
         memoryManager.logMemoryStatus("After audio recorder start")
 
         accumulatedText = ""
+        rawText.clear()
 
         val streamingEngine = transcriptionEngine as? StreamingTranscriptionEngine
         if (streamingEngine != null) {
-            // Streaming engine (Moonshine): the engine owns VAD/segmentation, so
+            // Streaming engine: the engine owns VAD/segmentation, so
             // feed raw mic audio straight through and commit lines as they finalize.
             // AudioProcessor's Whisper-shaped 30s window + overlap is bypassed.
             Log.i(TAG, "Using streaming engine path (${streamingEngine.engineId})")
@@ -194,7 +210,7 @@ class VoiceInputPipeline(
                 } catch (e: Exception) {
                     Log.e(TAG, "Pipeline error", e)
                     memoryManager.logMemoryStatusImmediate("Pipeline error occurred")
-                    stopListening()
+                    scope.launch { stopListening() } // not from here: it waits for this job
                 }
             }
 
@@ -228,7 +244,7 @@ class VoiceInputPipeline(
             } catch (e: Exception) {
                 Log.e(TAG, "Pipeline error", e)
                 memoryManager.logMemoryStatusImmediate("Pipeline error occurred")
-                stopListening()
+                scope.launch { stopListening() } // not from here: it waits for this job
             }
         }
 
@@ -240,14 +256,26 @@ class VoiceInputPipeline(
      * Stop listening and transcribing with memory cleanup
      * @return Final processed text
      */
-    suspend fun stopListening(): String {
+    suspend fun stopListening(): String = lifecycle.withLock { stopSession(keep = true) }
+
+    /** Stop and throw the dictation away: no text, and nothing for the recording archive. */
+    suspend fun cancelListening() = lifecycle.withLock {
+        stopSession(keep = false)
+        clearText()
+    }
+
+    private suspend fun stopSession(keep: Boolean): String {
         if (!isRunning.getAndSet(false)) {
             return getFinalText()
         }
 
         memoryManager.logMemoryStatusImmediate("Before pipeline stop")
 
-        job?.cancelAndJoin()
+        // The recorder stops first and the feed then runs dry by itself: cancelling it instead would drop the
+        // audio still queued between the microphone and the engine, which is the end of the sentence.
+        val recording = audioRecorder.stop()
+        memoryManager.logMemoryStatus("After audio recorder stop")
+        if (keep) job?.join() else job?.cancelAndJoin()
 
         val streamingEngine = transcriptionEngine as? StreamingTranscriptionEngine
         if (streamingEngine != null) {
@@ -259,12 +287,9 @@ class VoiceInputPipeline(
             memoryManager.logMemoryStatus("After audio processor stop")
         }
 
-        // Stop recording
-        audioRecorder.stop()
-        memoryManager.logMemoryStatus("After audio recorder stop")
-
         // Text is already accumulated, no additional processing needed
         val finalText = getFinalText()
+        if (keep) archive(recording, finalText)
 
         // Performance summary
         val avgProcessingTime = if (transcriptionCount > 0) totalProcessingTime / transcriptionCount else 0L
@@ -308,7 +333,8 @@ class VoiceInputPipeline(
      */
     private suspend fun feedAudioToStreamingEngine(engine: StreamingTranscriptionEngine) {
         audioRecorder.audioStream()
-            .buffer(capacity = 5)
+            // feedAudio blocks while the engine decodes a sentence; the microphone must not wait for it.
+            .buffer(Channel.UNLIMITED)
             .collect { audioChunk ->
                 try {
                     onAudioChunk?.invoke(audioChunk)
@@ -325,7 +351,12 @@ class VoiceInputPipeline(
      * sentence), not word-by-word.
      */
     private fun onStreamingLineCompleted(lineText: String) {
-        val filtered = textProcessor.filterHallucinations(lineText.trim())
+        rawText += lineText
+        val filtered = if (transcriptionEngine.needsHallucinationFilter) {
+            textProcessor.filterHallucinations(lineText.trim())
+        } else {
+            lineText.trim()
+        }
         if (filtered.isEmpty()) return
 
         transcriptionCount++
@@ -350,7 +381,12 @@ class VoiceInputPipeline(
         audioData: ByteArray,
         chunkSizeBytes: Int = 8000, // 0.25 seconds at 16kHz (more reasonable for mobile)
         delayMs: Long = 0L // PERFORMANCE: No delay - process as fast as possible
-    ) {
+    ) = lifecycle.withLock {
+        feedFile(audioData, chunkSizeBytes, delayMs)
+        archive(audioData, getFinalText())
+    }
+
+    private suspend fun feedFile(audioData: ByteArray, chunkSizeBytes: Int, delayMs: Long) {
         if (isRunning.getAndSet(true)) {
             Log.w(TAG, "Pipeline already running - cannot feed file audio")
             return
@@ -360,12 +396,16 @@ class VoiceInputPipeline(
 
         // Reset state for file processing
         accumulatedText = ""
+        rawText.clear()
         transcriptionCount = 0
         totalProcessingTime = 0L
         totalAudioMs = 0L
 
-        // Start AudioProcessor (but not AudioRecorder)
-        if (!audioProcessor.start()) {
+        // Start AudioProcessor (but not AudioRecorder), or the engine that does without it
+        val streamingEngine = transcriptionEngine as? StreamingTranscriptionEngine
+        if (streamingEngine != null) {
+            streamingEngine.startStream { lineText -> onStreamingLineCompleted(lineText) }
+        } else if (!audioProcessor.start()) {
             Log.e(TAG, "Failed to start audio processor for file input")
             isRunning.set(false)
             return
@@ -374,38 +414,32 @@ class VoiceInputPipeline(
         memoryManager.logMemoryStatus("After audio processor start for file input")
 
         try {
-            // Split audio data into chunks
-            val chunks = audioData.toList().chunked(chunkSizeBytes)
-            Log.i(TAG, "📤 Feeding ${chunks.size} audio chunks through pipeline (${chunkSizeBytes}-byte chunks)...")
+            val starts = audioData.indices step chunkSizeBytes
+            Log.i(TAG, "📤 Feeding audio through pipeline (${chunkSizeBytes}-byte chunks)...")
 
             // Feed chunks through the pipeline at maximum speed
-            for ((index, chunk) in chunks.withIndex()) {
-                val chunkBytes = chunk.toByteArray()
+            for (start in starts) {
+                val chunkBytes = audioData.copyOfRange(start, minOf(start + chunkSizeBytes, audioData.size))
 
                 // PERFORMANCE: Only delay if specified (0 = no delay for max speed)
                 if (delayMs > 0) {
                     delay(delayMs)
                 }
 
-                // Feed chunk directly to AudioProcessor (same as microphone input)
-                audioProcessor.addAudio(chunkBytes)
-
-                // PERFORMANCE: Reduced logging frequency
-                if (index % 25 == 0) {
-                    Log.d(TAG, "Fed chunk ${index + 1}/${chunks.size}")
+                // Same path as microphone input
+                if (streamingEngine != null) {
+                    streamingEngine.feedAudio(chunkBytes)
+                } else {
+                    audioProcessor.addAudio(chunkBytes)
                 }
             }
 
-            Log.i(TAG, "Finished feeding ${chunks.size} audio chunks through pipeline")
-            
-            // Wait a bit for final processing
-            delay(1000)
-            
+            Log.i(TAG, "Finished feeding audio through pipeline")
         } catch (e: Exception) {
             Log.e(TAG, "Error during file audio processing", e)
         } finally {
-            // Stop AudioProcessor
-            audioProcessor.stop()
+            // Both of these return only when the remaining audio is transcribed
+            if (streamingEngine != null) streamingEngine.stopStream() else audioProcessor.stop()
             isRunning.set(false)
 
             Log.i(TAG, "🏁 File audio streaming completed. Final text (${accumulatedText.length} chars): '$accumulatedText'")
@@ -413,12 +447,23 @@ class VoiceInputPipeline(
         }
     }
 
+    private suspend fun archive(audioData: ByteArray, finalText: String) = withContext(Dispatchers.IO) {
+        recordingArchive.save(audioData, config.audio.sampleRate, transcriptionEngine.getModelInfo(), getRawText(), finalText)
+    }
+
     /**
      * Clear accumulated text
      */
     fun clearText() {
         accumulatedText = ""
+        rawText.clear()
     }
+
+    /** The engine's own output for the current session, before the app's text rules. */
+    fun getRawText(): String = rawText.joinToString(" ")
+
+    /** Whether [text] is worth inserting, by the standard this engine needs. */
+    fun isValidUtterance(text: String): Boolean = textProcessor.isValidUtterance(text)
 
     /**
      * Get current accumulated text

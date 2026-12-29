@@ -3,15 +3,19 @@ package com.voiceinput.core
 import android.content.Context
 import android.util.Log
 import com.voiceinput.config.ConfigRepository
+import com.voiceinput.config.PreferencesManager
 import com.voiceinput.config.TranscriptionEngineType
-import java.io.File
+
+/** What the user chose. Compare two of them to know whether a loaded engine is still the right one. */
+data class EngineSelection(
+    val type: TranscriptionEngineType,
+    val modelId: String?,
+    val language: String
+)
 
 /**
- * Builds and initializes the transcription engine selected by the user.
- *
- * Centralizes the Moonshine-with-Whisper-fallback logic so the IME, the voice
- * service and RecorderActivity all resolve the engine the same way instead of
- * each hardcoding WhisperEngine.
+ * Resolves the user's selection to an initialized engine, the same way for the IME, the voice service
+ * and RecorderActivity.
  */
 object TranscriptionEngineFactory {
 
@@ -20,55 +24,47 @@ object TranscriptionEngineFactory {
     /** On-disk model dir name for the active Moonshine build (single source of truth). */
     const val MOONSHINE_MODEL_DIR = "moonshine-medium-streaming"
 
+    val providers: List<EngineProvider> = listOf(WhisperProvider, MoonshineProvider, TinyAsrProvider)
+
     data class Result(
         val engine: TranscriptionEngine,
         val requested: TranscriptionEngineType,
         val active: TranscriptionEngineType
     )
 
-    /**
-     * Create and initialize the engine for [requested].
-     *
-     * Moonshine requires its model files in internal storage; when they are
-     * missing or fail to load, this falls back to Whisper so the IME/service
-     * still works. [active] reflects what actually loaded.
-     *
-     * @param whisperAssetPath asset prefix for Whisper models. The IME uses
-     *   "models/"; [WhisperEngine.initialize] (asset prefix "") is used when null.
-     * @return the initialized engine, or null if even the fallback failed.
-     */
-    suspend fun create(
-        context: Context,
-        requested: TranscriptionEngineType,
-        language: String,
-        whisperAssetPath: String? = null
-    ): Result? {
-        if (requested == TranscriptionEngineType.MOONSHINE) {
-            val modelDir = File(ConfigRepository(context).getModelsDir(), MOONSHINE_MODEL_DIR)
-            if (modelDir.isDirectory) {
-                val moonshine = MoonshineTranscriptionEngine(modelDir = modelDir, language = language)
-                if (moonshine.initialize()) {
-                    Log.i(TAG, "Using Moonshine engine from ${modelDir.absolutePath}")
-                    return Result(moonshine, requested, TranscriptionEngineType.MOONSHINE)
-                }
-                moonshine.release()
-                Log.w(TAG, "Moonshine requested but failed to initialize; falling back to Whisper")
-            } else {
-                Log.w(TAG, "Moonshine requested but model dir missing at ${modelDir.absolutePath}; falling back to Whisper")
-            }
-        }
+    fun provider(type: TranscriptionEngineType): EngineProvider = providers.first { it.type == type }
 
-        val whisper = WhisperEngine(context = context, language = language)
-        val initialized = if (whisperAssetPath != null) {
-            whisper.initializeFromAssets(whisperAssetPath)
-        } else {
-            whisper.initialize()
+    fun currentSelection(context: Context): EngineSelection {
+        val prefs = PreferencesManager(context)
+        val type = prefs.transcriptionEngine
+        val language = ConfigRepository(context).load().transcription.language
+        return EngineSelection(type, provider(type).modelFor(language, prefs.engineModel(type))?.id, language)
+    }
+
+    /**
+     * Create and initialize the selected engine. When it cannot run (model files missing or damaged, or no
+     * model for the language), Whisper takes over so dictation still works; [Result.active] says what loaded.
+     *
+     * @return the initialized engine, or null if Whisper failed too.
+     */
+    suspend fun create(context: Context, selection: EngineSelection = currentSelection(context)): Result? {
+        val chosen = provider(selection.type)
+        for (provider in listOf(chosen, WhisperProvider).distinct()) {
+            // Whisper as the last resort runs whatever the language setting says.
+            val model = provider.modelFor(selection.language, selection.modelId)
+                ?: provider.models.first().takeIf { provider === WhisperProvider }
+            if (model == null || !provider.isInstalled(context, model)) {
+                Log.w(TAG, "${provider.displayName}: no installed model for '${selection.language}'")
+                continue
+            }
+            val engine = provider.create(context, model, selection.language)
+            if (engine.initialize()) {
+                Log.i(TAG, "Using ${engine.engineId} (requested ${selection.type}, language ${selection.language})")
+                return Result(engine, selection.type, provider.type)
+            }
+            engine.release()
+            Log.w(TAG, "${provider.displayName} failed to initialize")
         }
-        return if (initialized) {
-            Result(whisper, requested, TranscriptionEngineType.WHISPER)
-        } else {
-            whisper.release()
-            null
-        }
+        return null
     }
 }

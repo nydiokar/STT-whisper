@@ -57,3 +57,6 @@ plans/
 .DS_Store
 
 *.hprof
+
+# TinyASR packs are downloaded by android/tinyasr/build.ps1; the small JNI libraries are committed
+android/app/src/main/assets/tinyasr/

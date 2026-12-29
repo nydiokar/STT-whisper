@@ -9,6 +9,13 @@ package com.voiceinput.core
 interface TranscriptionEngine {
     val engineId: String
 
+    /**
+     * Whether this model writes stock phrases ("Thanks for watching") on silence, as Whisper does. Its text then
+     * goes through [TextProcessor.filterHallucinations] and single words are treated as noise. An engine without
+     * that failure must say false: the filter also deletes the same words when they were really spoken.
+     */
+    val needsHallucinationFilter: Boolean get() = true
+
     suspend fun initialize(): Boolean
 
     suspend fun transcribe(audioData: ByteArray): TranscriptionResult

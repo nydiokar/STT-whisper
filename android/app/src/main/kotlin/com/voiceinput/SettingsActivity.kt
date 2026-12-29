@@ -5,14 +5,18 @@ import android.os.Bundle
 import android.view.Gravity
 import android.widget.Button
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.cardview.widget.CardView
 import androidx.core.content.ContextCompat
 import com.voiceinput.config.ConfigRepository
 import com.voiceinput.config.PreferencesManager
-import com.voiceinput.config.TranscriptionEngineType
-import java.io.File
+import com.voiceinput.core.EngineModel
+import com.voiceinput.core.EngineProvider
+import com.voiceinput.core.TranscriptionEngineFactory
+import java.util.Locale
 
 /**
  * Settings Activity for Voice Input IME
@@ -39,17 +43,13 @@ class SettingsActivity : AppCompatActivity() {
         return true
     }
 
-    private fun createSettingsLayout(): LinearLayout {
+    private fun createSettingsLayout(): ScrollView {
         val packageInfo = packageManager.getPackageInfo(packageName, 0)
         val installedVersionName = packageInfo.versionName ?: "unknown"
         val installedVersionCode = packageInfo.longVersionCode
 
-        return LinearLayout(this).apply {
+        val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.MATCH_PARENT
-            )
             setBackgroundColor(ContextCompat.getColor(this@SettingsActivity, android.R.color.white))
             val padding = dpToPx(16)
             setPadding(padding, padding, padding, padding)
@@ -77,64 +77,54 @@ class SettingsActivity : AppCompatActivity() {
                 startActivity(Intent(this@SettingsActivity, HelpActivity::class.java))
             })
 
-            // Engine selection (tap to switch; takes effect next time the
-            // keyboard/service initializes).
             val prefs = PreferencesManager(this@SettingsActivity)
-            val selectedEngine = prefs.transcriptionEngine
-            val moonshineAvailable = File(
-                ConfigRepository(this@SettingsActivity).getModelsDir(),
-                com.voiceinput.core.TranscriptionEngineFactory.MOONSHINE_MODEL_DIR
-            ).isDirectory
-            addView(createCard(
-                "🧠 Engine: ${engineDisplayName(selectedEngine)}",
-                engineCardDescription(selectedEngine, moonshineAvailable)
-            ) {
-                val next = if (selectedEngine == TranscriptionEngineType.WHISPER) {
-                    TranscriptionEngineType.MOONSHINE
-                } else {
-                    TranscriptionEngineType.WHISPER
+            val repository = ConfigRepository(this@SettingsActivity)
+            val config = repository.load()
+            val language = config.transcription.language
+            val provider = TranscriptionEngineFactory.provider(prefs.transcriptionEngine)
+            val model = provider.modelFor(language, prefs.engineModel(provider.type))
+
+            addView(createCard("🧠 Engine: ${provider.displayName}", engineStatus(provider, model, language)) {
+                val providers = TranscriptionEngineFactory.providers
+                choose("Speech engine", providers.map { it.displayName }, providers.indexOf(provider)) {
+                    prefs.transcriptionEngine = providers[it].type
                 }
-                prefs.transcriptionEngine = next
-                // Rebuild the settings view to reflect the new selection.
+            })
+
+            // The language decides which models qualify, so a choice here can also change the model.
+            val languages = provider.models.flatMap { it.languages }.distinct()
+            addView(createCard("🌐 Language: ${languageName(language)}", "The language you speak. One at a time.") {
+                choose("Language", languages.map(::languageName), languages.indexOf(language)) {
+                    repository.updateLanguage(config, languages[it])
+                }
+            })
+
+            if (provider.models.size > 1) {
+                addView(createCard("📦 Model: ${model?.displayName ?: "none for this language"}", "Models of ${provider.displayName}.") {
+                    choose("Model", provider.models.map { it.displayName }, provider.models.indexOf(model)) {
+                        val picked = provider.models[it]
+                        prefs.setEngineModel(provider.type, picked.id)
+                        if (language !in picked.languages) repository.updateLanguage(config, picked.languages.first())
+                    }
+                })
+            }
+
+            addView(createCard(
+                "🎧 Keep recordings: ${if (prefs.keepRecordings) "ON" else "OFF"}",
+                "Saves the audio and text of each dictation on this device to compare engines. Uses about 2 MB per minute."
+            ) {
+                prefs.keepRecordings = !prefs.keepRecordings
                 setContentView(createSettingsLayout())
             })
 
-            // Current Settings Info
-            val config = ConfigRepository(this@SettingsActivity).load()
             addView(createInfoCard(
                 "⚙️ Current Settings",
                 """
                 Version: $installedVersionName ($installedVersionCode)
-                Selected Engine: ${engineDisplayName(selectedEngine)}
-                Language: ${config.transcription.language}
                 Max Duration: Manual stop
                 Sample Rate: ${config.audio.sampleRate} Hz
-                VAD Threshold: ${config.audio.vadThreshold}
-                Acceleration: APU/NNAPI + CPU fallback
                 """.trimIndent()
             ))
-
-            // Coming Soon
-            addView(createInfoCard(
-                "🚧 Coming Soon",
-                """
-                • Model selection (Tiny/Base/Small/Medium)
-                • Multi-language support
-                • Adjustable recording duration
-                • VAD sensitivity settings
-                • Custom prompts for accuracy
-                • Streaming transcription
-                """.trimIndent()
-            ))
-
-            // Spacer
-            addView(android.view.View(this@SettingsActivity).apply {
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    0,
-                    1f
-                )
-            })
 
             // Footer
             addView(TextView(this@SettingsActivity).apply {
@@ -143,6 +133,10 @@ class SettingsActivity : AppCompatActivity() {
                 gravity = Gravity.CENTER
                 setTextColor(ContextCompat.getColor(this@SettingsActivity, android.R.color.darker_gray))
             })
+        }
+        return ScrollView(this).apply {
+            isFillViewport = true
+            addView(content)
         }
     }
 
@@ -237,29 +231,24 @@ class SettingsActivity : AppCompatActivity() {
         return card
     }
 
-    private fun engineDisplayName(engine: TranscriptionEngineType): String = when (engine) {
-        TranscriptionEngineType.WHISPER -> "Whisper Small INT8 (161 MB)"
-        // Derived from the actual model dir so the label can't drift from what loads.
-        TranscriptionEngineType.MOONSHINE -> com.voiceinput.core.TranscriptionEngineFactory.MOONSHINE_MODEL_DIR
-            .removePrefix("moonshine-").split("-").joinToString(" ") { it.replaceFirstChar { c -> c.uppercase() } }
-            .let { "Moonshine $it" }
+    private fun engineStatus(provider: EngineProvider, model: EngineModel?, language: String): String = when {
+        model == null -> "${provider.displayName} has no model for ${languageName(language)}; Whisper is used instead."
+        !provider.isInstalled(this, model) -> "Model files are missing; Whisper is used until they are installed."
+        else -> "${model.displayName}. Tap to change; applies the next time the keyboard opens."
     }
 
-    private fun engineCardDescription(
-        engine: TranscriptionEngineType,
-        moonshineAvailable: Boolean
-    ): String {
-        val tapHint = "Tap to switch. Applies next time the keyboard initializes."
-        return when (engine) {
-            TranscriptionEngineType.WHISPER ->
-                "Currently using Whisper. $tapHint"
-            TranscriptionEngineType.MOONSHINE ->
-                if (moonshineAvailable) {
-                    "Currently using Moonshine (faster). $tapHint"
-                } else {
-                    "Moonshine selected but model files are missing — will fall back to Whisper until installed. $tapHint"
-                }
-        }
+    private fun languageName(code: String): String =
+        Locale.forLanguageTag(code).getDisplayLanguage(Locale.ENGLISH).ifEmpty { code }
+
+    private fun choose(title: String, options: List<String>, selected: Int, onChosen: (Int) -> Unit) {
+        AlertDialog.Builder(this)
+            .setTitle(title)
+            .setSingleChoiceItems(options.toTypedArray(), selected) { dialog, index ->
+                dialog.dismiss()
+                onChosen(index)
+                setContentView(createSettingsLayout())
+            }
+            .show()
     }
 
     private fun dpToPx(dp: Int): Int {

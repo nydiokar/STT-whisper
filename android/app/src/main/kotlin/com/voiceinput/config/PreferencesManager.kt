@@ -84,9 +84,8 @@ class PreferencesManager(context: Context) {
      * Which speech-to-text engine the IME and service use.
      * Default: WHISPER (unchanged behavior for existing users).
      *
-     * MOONSHINE requires the Small Streaming model files to be present in
-     * internal storage; if they are missing the engine falls back to Whisper
-     * at initialization time.
+     * An engine whose model files are missing falls back to Whisper at
+     * initialization time.
      */
     var transcriptionEngine: TranscriptionEngineType
         get() {
@@ -100,6 +99,24 @@ class PreferencesManager(context: Context) {
         }
         set(value) {
             prefs.edit().putString(KEY_TRANSCRIPTION_ENGINE, value.name).apply()
+        }
+
+    /** Model chosen for [engine], or null for the engine's default. */
+    fun engineModel(engine: TranscriptionEngineType): String? =
+        prefs.getString(KEY_ENGINE_MODEL_PREFIX + engine.name, null)
+
+    fun setEngineModel(engine: TranscriptionEngineType, modelId: String) {
+        prefs.edit().putString(KEY_ENGINE_MODEL_PREFIX + engine.name, modelId).apply()
+    }
+
+    /**
+     * Keep the audio and text of every finished dictation for evaluating engines.
+     * Default: false. See [com.voiceinput.data.RecordingArchive].
+     */
+    var keepRecordings: Boolean
+        get() = prefs.getBoolean(KEY_KEEP_RECORDINGS, false)
+        set(value) {
+            prefs.edit().putBoolean(KEY_KEEP_RECORDINGS, value).apply()
         }
 
     /**
@@ -117,6 +134,8 @@ class PreferencesManager(context: Context) {
         private const val KEY_VISUALIZER_SENSITIVITY = "visualizer_sensitivity"
         private const val KEY_SMART_FORMATTING = "smart_formatting"
         private const val KEY_TRANSCRIPTION_ENGINE = "transcription_engine"
+        private const val KEY_ENGINE_MODEL_PREFIX = "engine_model_"
+        private const val KEY_KEEP_RECORDINGS = "keep_recordings"
     }
 }
 
@@ -125,7 +144,8 @@ class PreferencesManager(context: Context) {
  */
 enum class TranscriptionEngineType {
     WHISPER,
-    MOONSHINE
+    MOONSHINE,
+    TINYASR
 }
 
 /**
