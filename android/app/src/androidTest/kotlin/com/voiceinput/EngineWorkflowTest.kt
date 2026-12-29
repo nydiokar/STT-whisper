@@ -10,10 +10,13 @@ import com.voiceinput.config.AppConfig
 import com.voiceinput.config.PreferencesManager
 import com.voiceinput.config.TranscriptionEngineType
 import com.voiceinput.core.EngineSelection
+import com.voiceinput.core.ModelInfo
+import com.voiceinput.core.StreamingTranscriptionEngine
 import com.voiceinput.core.TinyAsrModelStore
 import com.voiceinput.core.TinyAsrProvider
 import com.voiceinput.core.TranscriptionEngine
 import com.voiceinput.core.TranscriptionEngineFactory
+import com.voiceinput.core.TranscriptionResult
 import com.voiceinput.core.VoiceInputPipeline
 import com.voiceinput.data.RecordingArchive
 import kotlinx.coroutines.cancelAndJoin
@@ -106,6 +109,24 @@ class EngineWorkflowTest {
             assertJfk(pipeline.getRawText())
             pipeline.release()
         }
+    }
+
+    /** A sentence can take longer to decode than to say; nothing recorded meanwhile, or just before stop, may be lost. */
+    @Test
+    fun everyRecordedByteReachesASlowEngine() = runBlocking {
+        val received = java.io.ByteArrayOutputStream()
+        val slow = object : StreamingTranscriptionEngine {
+            override val engineId = "slow"
+            override suspend fun initialize() = true
+            override suspend fun startStream(onLineCompleted: (String) -> Unit) = Unit
+            override suspend fun feedAudio(audioData: ByteArray) { delay(10); received.write(audioData) }
+            override suspend fun stopStream() = ""
+            override suspend fun transcribe(audioData: ByteArray) = TranscriptionResult("", "en")
+            override fun getModelInfo() = ModelInfo("slow", "", "en", true)
+            override fun release() = Unit
+        }
+        dictate(slow, jfk)
+        assertArrayEquals(jfk, received.toByteArray())
     }
 
     @Test
@@ -239,10 +260,10 @@ class EngineWorkflowTest {
     }
 
     private fun TranscriptionEngine.startStream(onLine: (String) -> Unit) =
-        runBlocking { (this@startStream as com.voiceinput.core.StreamingTranscriptionEngine).startStream(onLine) }
+        runBlocking { (this@startStream as StreamingTranscriptionEngine).startStream(onLine) }
 
     private fun TranscriptionEngine.feedAudio(pcm: ByteArray) =
-        runBlocking { (this@feedAudio as com.voiceinput.core.StreamingTranscriptionEngine).feedAudio(pcm) }
+        runBlocking { (this@feedAudio as StreamingTranscriptionEngine).feedAudio(pcm) }
 
     @Test
     fun damagedModelCopyIsRepaired() = runBlocking {
