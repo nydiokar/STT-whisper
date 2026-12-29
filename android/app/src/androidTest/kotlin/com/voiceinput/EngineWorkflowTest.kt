@@ -136,7 +136,7 @@ class EngineWorkflowTest {
         val engine = TinyAsrEngine(store, TinyAsrProvider.models.first(), "en") { words }
         assertTrue(engine.initialize())
         val plain = dictate(engine, jfk)
-        words = "Amerikans, Кирилица 😀"
+        words = "fellow-Americans, Кирилица 😀"
         val biased = dictate(engine, jfk)
         words = ""
         assertEquals(plain, dictate(engine, jfk))
